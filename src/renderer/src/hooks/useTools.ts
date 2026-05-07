@@ -1,0 +1,186 @@
+import { useState, useEffect, useCallback } from 'react'
+import { toast } from 'sonner'
+import type { Catalog, DetectedApps, ToolState, InstallStatus, InstallProgress } from '../../../shared/types'
+
+export function useTools() {
+  const [catalog, setCatalog] = useState<Catalog | null>(null)
+  const [detectedApps, setDetectedApps] = useState<DetectedApps | null>(null)
+  const [toolStates, setToolStates] = useState<ToolState[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const loadData = useCallback(async (forceRefresh = false) => {
+    setLoading(true)
+    try {
+      // refreshCatalog clears both catalog and detectedApps caches,
+      // so call it first before fetching detected apps
+      const cat = forceRefresh
+        ? await window.api.refreshCatalog()
+        : await window.api.getCatalog()
+      const apps = await window.api.getDetectedApps()
+
+      setCatalog(cat)
+      setDetectedApps(apps)
+
+      // Check install status for each tool
+      const states: ToolState[] = await Promise.all(
+        cat.tools.map(async (tool) => {
+          const status = (await window.api.checkInstallStatus(tool.id)) as InstallStatus
+          const versionStatus = tool.requiresAppVersion
+            ? ((await window.api.checkPerVersionStatus(tool.id)) as Record<string, InstallStatus>)
+            : undefined
+          return { tool, installStatus: status, versionStatus }
+        })
+      )
+
+      setToolStates(states)
+    } catch (error) {
+      console.error('Failed to load catalog:', error)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
+  // Listen for install progress
+  useEffect(() => {
+    const cleanup = window.api.onInstallProgress((progress: InstallProgress) => {
+      setToolStates((prev) =>
+        prev.map((ts) => {
+          if (ts.tool.id !== progress.toolId) return ts
+
+          if (progress.stage === 'done') {
+            toast.success(`${ts.tool.name} installed`)
+            // Refresh per-version status after install
+            if (ts.tool.requiresAppVersion) {
+              window.api.checkPerVersionStatus(ts.tool.id).then((vs) => {
+                setToolStates((p) =>
+                  p.map((t) =>
+                    t.tool.id === ts.tool.id
+                      ? { ...t, versionStatus: vs as Record<string, InstallStatus> }
+                      : t
+                  )
+                )
+              })
+            }
+            return { ...ts, installStatus: 'installed' as InstallStatus, installProgress: undefined, installMessage: undefined }
+          }
+          if (progress.stage === 'error') {
+            toast.error(`${ts.tool.name}: ${progress.message || 'Install failed'}`)
+            return {
+              ...ts,
+              installStatus: 'error' as InstallStatus,
+              error: progress.message,
+              installProgress: undefined,
+              installMessage: undefined
+            }
+          }
+          return {
+            ...ts,
+            installStatus: 'installing' as InstallStatus,
+            installProgress: progress.progress,
+            installMessage: progress.message
+          }
+        })
+      )
+    })
+
+    return cleanup
+  }, [])
+
+  const installTool = useCallback(async (toolId: string, appPath?: string) => {
+    setToolStates((prev) =>
+      prev.map((ts) => {
+        if (ts.tool.id !== toolId) return ts
+        const isUpdate = appPath
+          ? ts.versionStatus?.[appPath] === 'update_available'
+          : ts.installStatus === 'update_available'
+        const message = isUpdate ? 'Updating...' : 'Installing...'
+        const updatedVersionStatus = appPath && ts.versionStatus
+          ? { ...ts.versionStatus, [appPath]: 'installing' as InstallStatus }
+          : ts.versionStatus
+        return {
+          ...ts,
+          installStatus: 'installing' as InstallStatus,
+          installProgress: 0,
+          installMessage: message,
+          versionStatus: updatedVersionStatus
+        }
+      })
+    )
+
+    const result = await window.api.installTool(toolId, appPath)
+    if (!result.success) {
+      toast.error(result.error || 'Install failed')
+      setToolStates((prev) =>
+        prev.map((ts) =>
+          ts.tool.id === toolId
+            ? { ...ts, installStatus: 'error' as InstallStatus, error: result.error }
+            : ts
+        )
+      )
+    }
+  }, [])
+
+  const uninstallTool = useCallback(async (toolId: string, appPath?: string) => {
+    // Set uninstalling state
+    setToolStates((prev) =>
+      prev.map((ts) => {
+        if (ts.tool.id !== toolId) return ts
+        const updatedVersionStatus = appPath && ts.versionStatus
+          ? { ...ts.versionStatus, [appPath]: 'uninstalling' as InstallStatus }
+          : ts.versionStatus
+        return {
+          ...ts,
+          installStatus: 'uninstalling' as InstallStatus,
+          installMessage: 'Uninstalling...',
+          versionStatus: updatedVersionStatus
+        }
+      })
+    )
+
+    const result = await window.api.uninstallTool(toolId, appPath)
+    if (result.success) {
+      const ts = toolStates.find((t) => t.tool.id === toolId)
+      toast.success(`${ts?.tool.name || 'Tool'} uninstalled`)
+
+      // Refresh status
+      const status = (await window.api.checkInstallStatus(toolId)) as InstallStatus
+      const tool = ts?.tool
+      const versionStatus = tool?.requiresAppVersion
+        ? ((await window.api.checkPerVersionStatus(toolId)) as Record<string, InstallStatus>)
+        : undefined
+
+      setToolStates((prev) =>
+        prev.map((t) =>
+          t.tool.id === toolId
+            ? { ...t, installStatus: status, versionStatus, installMessage: undefined }
+            : t
+        )
+      )
+    } else {
+      toast.error(result.error || 'Uninstall failed')
+      // Revert uninstalling state
+      const status = (await window.api.checkInstallStatus(toolId)) as InstallStatus
+      const ts = toolStates.find((t) => t.tool.id === toolId)
+      const versionStatus = ts?.tool.requiresAppVersion
+        ? ((await window.api.checkPerVersionStatus(toolId)) as Record<string, InstallStatus>)
+        : undefined
+      setToolStates((prev) =>
+        prev.map((t) =>
+          t.tool.id === toolId
+            ? { ...t, installStatus: status, versionStatus, installMessage: undefined }
+            : t
+        )
+      )
+    }
+  }, [toolStates])
+
+  const refresh = useCallback(() => {
+    loadData(true)
+  }, [loadData])
+
+  return { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool }
+}

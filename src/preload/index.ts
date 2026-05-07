@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+const api = {
+  getCatalog: () => ipcRenderer.invoke('get-catalog'),
+  getDetectedApps: () => ipcRenderer.invoke('get-detected-apps'),
+  checkInstallStatus: (toolId: string) => ipcRenderer.invoke('check-install-status', toolId),
+  checkPerVersionStatus: (toolId: string) => ipcRenderer.invoke('check-per-version-status', toolId),
+  installTool: (toolId: string, appPath?: string) => ipcRenderer.invoke('install-tool', toolId, appPath),
+  uninstallTool: (toolId: string, appPath?: string) => ipcRenderer.invoke('uninstall-tool', toolId, appPath),
+  openUrl: (url: string) => ipcRenderer.invoke('open-url', url),
+  refreshCatalog: () => ipcRenderer.invoke('refresh-catalog'),
+  onInstallProgress: (callback: (...args: unknown[]) => void) => {
+    const handler = (_event: unknown, progress: unknown) => callback(progress)
+    ipcRenderer.on('install-progress', handler)
+    return () => {
+      ipcRenderer.removeListener('install-progress', handler)
+    }
+  }
+}
+
+if (process.contextIsolated) {
+  contextBridge.exposeInMainWorld('api', api)
+} else {
+  ;(window as Record<string, unknown>).api = api
+}

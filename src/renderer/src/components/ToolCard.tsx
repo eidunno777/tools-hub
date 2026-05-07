@@ -1,0 +1,337 @@
+import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { getIcon } from '../lib/icons'
+import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
+
+interface ToolCardProps {
+  toolState: ToolState
+  detectedApps: DetectedApps | null
+  categoryColor: string
+  onInstall: (toolId: string, appPath?: string) => void
+  onUninstall: (toolId: string, appPath?: string) => void
+}
+
+function ProgressBar({ progress }: { progress?: number }) {
+  const indeterminate = progress === undefined || progress < 0
+
+  return (
+    <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-500/20 overflow-hidden rounded-b-md">
+      {indeterminate ? (
+        <span className="block h-full w-1/4 bg-blue-400 rounded-full animate-indeterminate" />
+      ) : (
+        <span
+          className="block h-full bg-blue-400 transition-all duration-300"
+          style={{ width: `${Math.min(progress, 100)}%` }}
+        />
+      )}
+    </span>
+  )
+}
+
+function VersionPill({
+  version,
+  status,
+  progress,
+  message,
+  onInstall,
+  onUninstall,
+  categoryColor
+}: {
+  version: AppVersion
+  status: InstallStatus
+  progress?: number
+  message?: string
+  onInstall: () => void
+  onUninstall: () => void
+  categoryColor: string
+}) {
+  const year = version.year || version.name
+
+  if (status === 'installing') {
+    return (
+      <span className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 overflow-hidden">
+        <span>{year}</span>
+        <Loader2 size={10} className="animate-spin" />
+        <span>{message || 'Installing...'}</span>
+        <ProgressBar progress={progress} />
+      </span>
+    )
+  }
+
+  if (status === 'uninstalling') {
+    return (
+      <span className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300 overflow-hidden">
+        <span>{year}</span>
+        <Loader2 size={10} className="animate-spin" />
+        <span>Uninstalling...</span>
+      </span>
+    )
+  }
+
+  if (status === 'installed') {
+    return (
+      <span className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">
+        <Check size={10} />
+        <span>{year}</span>
+        <span className="hidden group-hover:inline text-emerald-500/30">|</span>
+        <button
+          onClick={onUninstall}
+          className="hidden group-hover:inline-flex items-center cursor-pointer text-emerald-400/60 hover:text-white transition-colors"
+          title="Uninstall"
+        >
+          <X size={12} />
+        </button>
+      </span>
+    )
+  }
+
+  if (status === 'update_available') {
+    return (
+      <button
+        onClick={onInstall}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
+      >
+        <RefreshCw size={10} />
+        <span>{year}</span>
+        <span>Update</span>
+      </button>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <button
+        onClick={onInstall}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-500/10 border border-red-500/20 text-xs text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+      >
+        <AlertCircle size={10} />
+        <span>{year}</span>
+        <span>Retry</span>
+      </button>
+    )
+  }
+
+  return (
+    <button
+      onClick={onInstall}
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-xs text-white/50 hover:bg-white/10 hover:text-white/80 hover:border-white/20 transition-colors cursor-pointer"
+      style={{ ['--pill-color' as string]: categoryColor }}
+    >
+      <span>{year}</span>
+      <Download size={10} />
+    </button>
+  )
+}
+
+export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, onUninstall }: ToolCardProps) {
+  const { tool, installStatus, installProgress, installMessage } = toolState
+
+  const appVersions: AppVersion[] =
+    tool.requiresAppVersion && detectedApps
+      ? tool.appId === 'aftereffects'
+        ? detectedApps.afterEffects
+        : tool.appId === 'cinema4d'
+          ? detectedApps.cinema4d
+          : []
+      : []
+
+  const hasVersions = appVersions.length > 0
+  const isExternal = tool.toolType === 'figma_plugin'
+
+  // Per-version status from backend
+  const versionStatus = toolState.versionStatus || {}
+
+  const handleInstall = (appPath?: string) => {
+    onInstall(tool.id, appPath)
+  }
+
+  const handleUninstall = (appPath?: string) => {
+    onUninstall(tool.id, appPath)
+  }
+
+  const handleInstallAll = () => {
+    for (const v of appVersions) {
+      onInstall(tool.id, v.path)
+    }
+  }
+
+  const Icon = getIcon(tool.icon)
+
+  // Simple tools (no app versions needed): OS tools, Figma plugins, etc.
+  if (!tool.requiresAppVersion) {
+    return (
+      <div className="p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }}>
+        <div className="flex items-center gap-4">
+          <div
+            className="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
+            style={{ backgroundColor: categoryColor + '20' }}
+          >
+            <Icon size={20} style={{ color: categoryColor }} />
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-sm truncate">{tool.name}</span>
+              <span className="text-xs text-white/30">v{tool.version}</span>
+            </div>
+            <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
+          </div>
+        </div>
+
+        <div className="mt-3 ml-14">
+          {installStatus === 'uninstalling' ? (
+            <span className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300 overflow-hidden">
+              <Loader2 size={10} className="animate-spin" />
+              <span>Uninstalling...</span>
+            </span>
+          ) : installStatus === 'installed' ? (
+            <span className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">
+              <Check size={10} />
+              <span>Installed</span>
+              <span className="hidden group-hover:inline text-emerald-500/30">|</span>
+              <button
+                onClick={() => handleUninstall()}
+                className="hidden group-hover:inline-flex items-center cursor-pointer text-emerald-400/60 hover:text-white transition-colors"
+                title="Uninstall"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ) : installStatus === 'update_available' ? (
+            <button
+              onClick={() => handleInstall()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
+            >
+              <RefreshCw size={10} />
+              <span>Update</span>
+            </button>
+          ) : installStatus === 'installing' ? (
+            <span className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 overflow-hidden">
+              <Loader2 size={10} className="animate-spin" />
+              <span>{installMessage || 'Installing...'}</span>
+              <ProgressBar progress={installProgress} />
+            </span>
+          ) : installStatus === 'error' ? (
+            <button
+              onClick={() => handleInstall()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-500/10 border border-red-500/20 text-xs text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
+            >
+              <AlertCircle size={10} />
+              <span>Retry</span>
+            </button>
+          ) : isExternal ? (
+            <button
+              onClick={() => handleInstall()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-xs text-white/50 hover:bg-white/10 hover:text-white/80 hover:border-white/20 transition-colors cursor-pointer"
+            >
+              <span>Open</span>
+              <ExternalLink size={10} />
+            </button>
+          ) : (
+            <button
+              onClick={() => handleInstall()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-xs text-white/50 hover:bg-white/10 hover:text-white/80 hover:border-white/20 transition-colors cursor-pointer"
+            >
+              <span>Install</span>
+              <Download size={10} />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // Version-aware tools (AE, C4D)
+  const allInstalled =
+    hasVersions &&
+    appVersions.every(
+      (v) => versionStatus[v.path] === 'installed' || versionStatus[v.path] === 'update_available'
+    )
+  const someNeedAction =
+    hasVersions &&
+    appVersions.some(
+      (v) => versionStatus[v.path] !== 'installed' && versionStatus[v.path] !== 'update_available'
+    )
+  const someUpdatable =
+    hasVersions && appVersions.some((v) => versionStatus[v.path] === 'update_available')
+  const isBulkInstalling = installStatus === 'installing'
+
+  return (
+    <div className="p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }}>
+      <div className="flex items-center gap-4">
+        <div
+          className="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
+          style={{ backgroundColor: categoryColor + '20' }}
+        >
+          <Icon size={20} style={{ color: categoryColor }} />
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-sm truncate">{tool.name}</span>
+            <span className="text-xs text-white/30">v{tool.version}</span>
+          </div>
+          <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
+        </div>
+
+        {allInstalled && !someUpdatable && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-medium shrink-0">
+            <Check size={12} />
+            <span>All Installed</span>
+          </div>
+        )}
+        {allInstalled && someUpdatable && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 text-amber-400 text-xs font-medium shrink-0">
+            <RefreshCw size={12} />
+            <span>Updates Available</span>
+          </div>
+        )}
+      </div>
+
+      {/* Version pills */}
+      {hasVersions ? (
+        <div className="mt-3 ml-14">
+          <div className="flex flex-wrap gap-1.5">
+            {appVersions.map((version) => (
+              <VersionPill
+                key={version.path}
+                version={version}
+                status={versionStatus[version.path] || 'not_installed'}
+                progress={installProgress}
+                message={installMessage}
+                onInstall={() => handleInstall(version.path)}
+                onUninstall={() => handleUninstall(version.path)}
+                categoryColor={categoryColor}
+              />
+            ))}
+          </div>
+
+          {/* Bulk actions */}
+          {appVersions.length > 1 && someNeedAction && (
+            <div className="mt-2">
+              <button
+                onClick={handleInstallAll}
+                disabled={isBulkInstalling}
+                className="text-xs text-white/30 hover:text-white/60 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {isBulkInstalling ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 size={10} className="animate-spin" />
+                    Installing...
+                  </span>
+                ) : (
+                  'Install all versions'
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-2 ml-14">
+          <p className="text-xs text-amber-400/60">
+            No {tool.appId === 'aftereffects' ? 'After Effects' : 'Cinema 4D'} installation found
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}

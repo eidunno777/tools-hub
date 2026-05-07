@@ -1,0 +1,172 @@
+import { mkdirSync, copyFileSync, readdirSync, existsSync, statSync } from 'fs'
+import { join, basename } from 'path'
+import { app, BrowserWindow } from 'electron'
+import AdmZip from 'adm-zip'
+import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
+import { downloadFromGoogleDrive } from './downloader'
+import { resolveInstallPath } from './path-resolver'
+import { installJsxScript } from './install-strategies/jsx-script'
+import { installCepExtension } from './install-strategies/cep-extension'
+import { installAeTemplate } from './install-strategies/ae-template'
+import { installC4dPlugin } from './install-strategies/c4d-plugin'
+import { installFigmaPlugin } from './install-strategies/figma-plugin'
+import { installOsTool } from './install-strategies/os-tool'
+
+function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
+  window.webContents.send('install-progress', progress)
+}
+
+function extractZip(zipPath: string): string {
+  const zip = new AdmZip(zipPath)
+  const extractDir = join(app.getPath('temp'), 'vr-art-tools', 'extracted-' + Date.now())
+  mkdirSync(extractDir, { recursive: true })
+  zip.extractAllTo(extractDir, true)
+  return extractDir
+}
+
+function resolveLocalSource(tool: ToolManifest, catalog: Catalog): string | null {
+  if (!tool.localSourcePath || !catalog.toolsBasePath) return null
+
+  const basePath =
+    process.platform === 'win32'
+      ? catalog.toolsBasePath.windows
+      : catalog.toolsBasePath.mac
+
+  const fullPath = join(basePath, tool.localSourcePath)
+  return existsSync(fullPath) ? fullPath : null
+}
+
+export async function installTool(
+  tool: ToolManifest,
+  appPath: string | undefined,
+  window: BrowserWindow,
+  catalog?: Catalog
+): Promise<InstallResult> {
+  try {
+    // Figma plugins just open a URL
+    if (tool.toolType === 'figma_plugin') {
+      await installFigmaPlugin(tool)
+      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Opened in browser' })
+      return { success: true }
+    }
+
+    // Try local source first (shared drive)
+    const localSource = catalog ? resolveLocalSource(tool, catalog) : null
+
+    let installSource: string
+
+    if (localSource) {
+      sendProgress(window, {
+        toolId: tool.id,
+        progress: 50,
+        stage: 'installing',
+        message: 'Copying from shared drive...'
+      })
+      installSource = localSource
+    } else if (tool.downloadUrl) {
+      sendProgress(window, {
+        toolId: tool.id,
+        progress: 0,
+        stage: 'downloading',
+        message: 'Downloading...'
+      })
+
+      // Download from Google Drive
+      const downloadedPath = await downloadFromGoogleDrive(
+        tool.downloadUrl,
+        tool.fileName || `${tool.id}.zip`,
+        (progress) => {
+          const hasTotal = progress.percent >= 0
+          sendProgress(window, {
+            toolId: tool.id,
+            progress: hasTotal ? progress.percent * 0.5 : -1,
+            stage: 'downloading',
+            message: hasTotal
+              ? `Downloading... ${progress.percent}%`
+              : `Downloading... ${(progress.received / 1024 / 1024).toFixed(1)} MB`
+          })
+        }
+      )
+
+      sendProgress(window, {
+        toolId: tool.id,
+        progress: 50,
+        stage: 'installing',
+        message: 'Installing...'
+      })
+
+      // Extract if zip
+      installSource = downloadedPath
+      if (downloadedPath.endsWith('.zip')) {
+        sendProgress(window, {
+          toolId: tool.id,
+          progress: 55,
+          stage: 'extracting',
+          message: 'Extracting...'
+        })
+        installSource = extractZip(downloadedPath)
+      }
+    } else {
+      return { success: false, error: 'No download URL or local source configured' }
+    }
+
+    // Route to install strategy
+    const installDir = resolveInstallPath(tool.toolType, appPath, tool.isScriptUIPanel)
+
+    sendProgress(window, {
+      toolId: tool.id,
+      progress: 60,
+      stage: 'installing',
+      message: 'Installing files...'
+    })
+
+    switch (tool.toolType) {
+      case 'jsx_script':
+        await installJsxScript(tool, installSource, installDir)
+        break
+      case 'cep_extension':
+        await installCepExtension(tool, installSource, installDir)
+        break
+      case 'ae_template':
+        await installAeTemplate(tool, installSource, installDir)
+        break
+      case 'ae_preset':
+      case 'ae_plugin':
+        await installJsxScript(tool, installSource, installDir) // same copy logic
+        break
+      case 'c4d_plugin':
+      case 'c4d_script':
+        await installC4dPlugin(tool, installSource, installDir)
+        break
+      case 'os_tool':
+        sendProgress(window, {
+          toolId: tool.id,
+          progress: -1,
+          stage: 'installing',
+          message: 'Running installer script...'
+        })
+        await installOsTool(tool, installSource)
+        break
+      default:
+        throw new Error(`Unknown tool type: ${tool.toolType}`)
+    }
+
+    sendProgress(window, {
+      toolId: tool.id,
+      progress: 100,
+      stage: 'done',
+      message: 'Installed!'
+    })
+
+    return { success: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    sendProgress(window, {
+      toolId: tool.id,
+      progress: 0,
+      stage: 'error',
+      message
+    })
+    return { success: false, error: message }
+  }
+}

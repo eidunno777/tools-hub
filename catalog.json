@@ -1,0 +1,199 @@
+{
+  "catalogVersion": "1.0.0",
+  "generatedAt": "2026-05-01T21:23:48.110Z",
+  "remoteCatalogUrl": "",
+  "toolsBasePath": {
+    "windows": "G:\\Shared drives\\HzOS_Active Workstreams\\Global_Assets\\Tools",
+    "mac": "/Volumes/GoogleDrive/Shared drives/HzOS_Active Workstreams/Global_Assets/Tools"
+  },
+  "categories": [
+    {
+      "id": "ae",
+      "name": "After Effects",
+      "icon": "film",
+      "color": "#9999FF"
+    },
+    {
+      "id": "c4d",
+      "name": "Cinema 4D",
+      "icon": "box",
+      "color": "#56CCF2"
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "icon": "pen-tool",
+      "color": "#A259FF"
+    },
+    {
+      "id": "os",
+      "name": "OS Tools",
+      "icon": "monitor",
+      "color": "#4ECDC4"
+    }
+  ],
+  "tools": [
+    {
+      "id": "hzos-motion-tokens-ae",
+      "name": "HzOS Motion Tokens",
+      "description": "Motion token system for After Effects — standardized easing and timing",
+      "category": "ae",
+      "toolType": "cep_extension",
+      "version": "2.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "localSourcePath": "HzOS_Motion_Tokens/ae-motion-plugin",
+      "folderName": "com.horizonos.motion.tokens",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "com.horizonos.motion.tokens"
+      },
+      "icon": "zap",
+      "requiresAppVersion": false
+    },
+    {
+      "id": "hzos-motion-tokens-c4d",
+      "name": "HzOS Motion Tokens",
+      "description": "Motion token system for Cinema 4D — standardized easing and timing",
+      "category": "c4d",
+      "toolType": "c4d_plugin",
+      "version": "2.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "localSourcePath": "HzOS_Motion_Tokens/c4d-motion-plugin",
+      "folderName": "hzos-motion-tokens-c4d",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "hzos-motion-tokens-c4d"
+      },
+      "icon": "zap",
+      "requiresAppVersion": true,
+      "appId": "cinema4d"
+    },
+    {
+      "id": "hzos-motion-tokens-figma",
+      "name": "HzOS Motion Tokens",
+      "description": "Motion token presets for Figma prototyping",
+      "category": "figma",
+      "toolType": "figma_plugin",
+      "version": "1.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "openUrl": "",
+      "installDetection": {
+        "method": "custom"
+      },
+      "icon": "zap",
+      "requiresAppVersion": false
+    },
+    {
+      "id": "squirclizer",
+      "name": "Squirclizer",
+      "description": "Squircle shape generator — corner smoothing for After Effects",
+      "category": "ae",
+      "toolType": "jsx_script",
+      "version": "13.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "localSourcePath": "Ae/Squirclizer",
+      "fileName": "Squirclizer.jsx",
+      "installDetection": {
+        "method": "file_exists",
+        "relativePath": "Squirclizer.jsx"
+      },
+      "icon": "sparkles",
+      "requiresAppVersion": true,
+      "appId": "aftereffects",
+      "isScriptUIPanel": true
+    },
+    {
+      "id": "missing-assets-scan",
+      "name": "Missing Assets Scan",
+      "description": "Scan and relink missing footage in After Effects projects",
+      "category": "ae",
+      "toolType": "jsx_script",
+      "version": "1.0.0",
+      "author": "VR Art Team",
+      "downloadUrl": "",
+      "localSourcePath": "Ae/AE_Missing_Assets_Scan",
+      "fileName": "Missing Assets Scan.jsx",
+      "installDetection": {
+        "method": "file_exists",
+        "relativePath": "Missing Assets Scan.jsx"
+      },
+      "icon": "search",
+      "requiresAppVersion": true,
+      "appId": "aftereffects",
+      "files": [
+        { "source": "Missing Assets Scan.jsx", "destination": "Missing Assets Scan.jsx" },
+        { "source": "FolderPicker.exe", "destination": "FolderPicker.exe" }
+      ]
+    },
+    {
+      "id": "vr-art-project-template",
+      "name": "VR Art Project Template",
+      "description": "Standard AE project folder structure and starter template",
+      "category": "ae",
+      "toolType": "ae_template",
+      "version": "4.0.0",
+      "author": "VR Art Team",
+      "downloadUrl": "",
+      "localSourcePath": "Ae/VR_Art_Project_Template",
+      "fileName": "VR Art Project Template.jsx",
+      "installDetection": {
+        "method": "file_exists",
+        "relativePath": "VR Art Project Template.jsx"
+      },
+      "icon": "folder",
+      "requiresAppVersion": true,
+      "appId": "aftereffects"
+    },
+    {
+      "id": "camera-rig-loader",
+      "name": "Camera Rig Loader",
+      "description": "Load standard camera rig into Cinema 4D scenes",
+      "category": "c4d",
+      "toolType": "c4d_plugin",
+      "version": "1.0.0",
+      "author": "VR Art Team",
+      "downloadUrl": "",
+      "localSourcePath": "C4D/CameraRigLoader",
+      "folderName": "CameraRigLoader",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "CameraRigLoader"
+      },
+      "icon": "camera",
+      "requiresAppVersion": true,
+      "appId": "cinema4d"
+    },
+    {
+      "id": "create-project-tool",
+      "name": "Create Project Tool",
+      "description": "Right-click context menu to create standardized project folder structures",
+      "category": "os",
+      "toolType": "os_tool",
+      "version": "1.0.0",
+      "author": "VR Art Team",
+      "downloadUrl": "",
+      "localSourcePath": "HzOS_ProjectTool",
+      "installDetection": {
+        "method": "file_exists",
+        "absolutePath": "C:\\HzOS_ProjectTool\\CreateProjectStructure.ps1"
+      },
+      "icon": "folder-plus",
+      "requiresAppVersion": false,
+      "platformInstaller": {
+        "windows": {
+          "type": "bat",
+          "path": "install.bat",
+          "requiresAdmin": true
+        },
+        "mac": {
+          "type": "command",
+          "path": "Install.command"
+        }
+      }
+    }
+  ]
+}
