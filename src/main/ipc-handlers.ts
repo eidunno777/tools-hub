@@ -6,6 +6,7 @@ import { checkInstallStatus, checkPerVersionStatus } from './services/install-de
 import { installTool } from './services/tool-installer'
 import { uninstallTool } from './services/tool-uninstaller'
 import { scanForManifests } from './services/catalog-scanner'
+import { expandPath } from './services/path-resolver'
 import type { Catalog, DetectedApps } from '../shared/types'
 
 let catalog: Catalog | null = null
@@ -43,12 +44,14 @@ function loadCatalog(): Catalog {
 
   // Scan the shared drive for tool.manifest.json files
   if (base.toolsBasePath) {
-    const toolsDir =
+    const rawToolsDir =
       process.platform === 'win32'
         ? base.toolsBasePath.windows
         : base.toolsBasePath.mac
 
-    if (existsSync(toolsDir)) {
+    const toolsDir = expandPath(rawToolsDir)
+
+    if (toolsDir && existsSync(toolsDir)) {
       const scannedTools = scanForManifests(toolsDir)
       // Merge: scanned tools override bundled tools with the same id
       const toolMap = new Map(base.tools.map((t) => [t.id, t]))

@@ -26,5 +26,16 @@ export async function installCepExtension(
     } catch {
       // Non-critical
     }
+  } else if (process.platform === 'darwin') {
+    try {
+      for (const version of ['11', '10', '9']) {
+        execSync(
+          `defaults write com.adobe.CSXS.${version} PlayerDebugMode 1`,
+          { stdio: 'ignore' }
+        )
+      }
+    } catch {
+      // Non-critical
+    }
   }
 }

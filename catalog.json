@@ -4,7 +4,7 @@
   "remoteCatalogUrl": "",
   "toolsBasePath": {
     "windows": "G:\\Shared drives\\HzOS_Active Workstreams\\Global_Assets\\Tools",
-    "mac": "/Volumes/GoogleDrive/Shared drives/HzOS_Active Workstreams/Global_Assets/Tools"
+    "mac": "~/Library/CloudStorage/GoogleDrive-*/Shared drives/HzOS_Active Workstreams/Global_Assets/Tools"
   },
   "categories": [
     {
@@ -179,7 +179,10 @@
       "localSourcePath": "HzOS_ProjectTool",
       "installDetection": {
         "method": "file_exists",
-        "absolutePath": "C:\\HzOS_ProjectTool\\CreateProjectStructure.ps1"
+        "absolutePath": {
+          "windows": "C:\\HzOS_ProjectTool\\CreateProjectStructure.ps1",
+          "mac": "/usr/local/bin/HzOS_ProjectTool/CreateProjectStructure.sh"
+        }
       },
       "icon": "folder-plus",
       "requiresAppVersion": false,

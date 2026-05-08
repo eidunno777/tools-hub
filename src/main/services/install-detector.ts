@@ -3,6 +3,7 @@ import { join, basename } from 'path'
 import { homedir } from 'os'
 import { createHash } from 'crypto'
 import type { ToolManifest, Catalog, DetectedApps, InstallStatus } from '../../shared/types'
+import { expandPath } from './path-resolver'
 
 function computeFileHash(filePath: string): string {
   const data = readFileSync(filePath)
@@ -12,10 +13,13 @@ function computeFileHash(filePath: string): string {
 function resolveSourcePath(tool: ToolManifest, catalog: Catalog): string | null {
   if (!tool.localSourcePath || !catalog.toolsBasePath) return null
 
-  const basePath =
+  const rawBase =
     process.platform === 'win32'
       ? catalog.toolsBasePath.windows
       : catalog.toolsBasePath.mac
+
+  const basePath = expandPath(rawBase)
+  if (!basePath) return null
 
   const fullPath = join(basePath, tool.localSourcePath)
   return existsSync(fullPath) ? fullPath : null
@@ -77,8 +81,13 @@ export function checkInstallStatus(
 
   // OS tools with absolute paths
   if (detection.absolutePath) {
-    if (!existsSync(detection.absolutePath)) return 'not_installed'
-    if (catalog) return checkForUpdate(detection.absolutePath, tool, catalog)
+    const absPath = typeof detection.absolutePath === 'string'
+      ? detection.absolutePath
+      : process.platform === 'win32'
+        ? detection.absolutePath.windows
+        : detection.absolutePath.mac
+    if (!absPath || !existsSync(absPath)) return 'not_installed'
+    if (catalog) return checkForUpdate(absPath, tool, catalog)
     return 'installed'
   }
 
@@ -155,7 +164,9 @@ export function checkPerVersionStatus(
 /** Find C4D user preferences plugin directories that match the app version */
 function getC4dUserPluginPaths(appPath: string): string[] {
   const appName = basename(appPath) // e.g. "Maxon Cinema 4D 2025"
-  const maxonDir = join(homedir(), 'AppData', 'Roaming', 'Maxon')
+  const maxonDir = process.platform === 'win32'
+    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
+    : join(homedir(), 'Library', 'Preferences', 'Maxon')
   if (!existsSync(maxonDir)) return []
 
   try {
@@ -177,7 +188,9 @@ function getC4dUserPluginPaths(appPath: string): string[] {
 /** Find C4D user script directories that match the app version */
 function getC4dUserScriptPaths(appPath: string): string[] {
   const appName = basename(appPath)
-  const maxonDir = join(homedir(), 'AppData', 'Roaming', 'Maxon')
+  const maxonDir = process.platform === 'win32'
+    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
+    : join(homedir(), 'Library', 'Preferences', 'Maxon')
   if (!existsSync(maxonDir)) return []
 
   try {
@@ -190,18 +203,25 @@ function getC4dUserScriptPaths(appPath: string): string[] {
   }
 }
 
+/** Resolve AE subdirectory — on Windows nested under "Support Files", on Mac flat */
+function aeDir(appPath: string, ...subPath: string[]): string {
+  return process.platform === 'win32'
+    ? join(appPath, 'Support Files', ...subPath)
+    : join(appPath, ...subPath)
+}
+
 export function getDetectionPathsForVersion(tool: ToolManifest, appPath: string): string[] {
   const relPath = tool.installDetection.relativePath!
 
   switch (tool.toolType) {
     case 'jsx_script':
       return tool.isScriptUIPanel
-        ? [join(appPath, 'Support Files', 'Scripts', 'ScriptUI Panels', relPath)]
-        : [join(appPath, 'Support Files', 'Scripts', relPath)]
+        ? [join(aeDir(appPath, 'Scripts'), 'ScriptUI Panels', relPath)]
+        : [join(aeDir(appPath, 'Scripts'), relPath)]
     case 'ae_template':
-      return [join(appPath, 'Support Files', 'Scripts', relPath)]
+      return [join(aeDir(appPath, 'Scripts'), relPath)]
     case 'ae_plugin':
-      return [join(appPath, 'Support Files', 'Plug-ins', relPath)]
+      return [join(aeDir(appPath, 'Plug-ins'), relPath)]
     case 'c4d_plugin':
       return [
         join(appPath, 'plugins', relPath),

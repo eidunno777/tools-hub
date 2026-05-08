@@ -4,7 +4,7 @@ import { app, BrowserWindow } from 'electron'
 import AdmZip from 'adm-zip'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
-import { resolveInstallPath } from './path-resolver'
+import { resolveInstallPath, expandPath } from './path-resolver'
 import { installJsxScript } from './install-strategies/jsx-script'
 import { installCepExtension } from './install-strategies/cep-extension'
 import { installAeTemplate } from './install-strategies/ae-template'
@@ -27,10 +27,13 @@ function extractZip(zipPath: string): string {
 function resolveLocalSource(tool: ToolManifest, catalog: Catalog): string | null {
   if (!tool.localSourcePath || !catalog.toolsBasePath) return null
 
-  const basePath =
+  const rawBase =
     process.platform === 'win32'
       ? catalog.toolsBasePath.windows
       : catalog.toolsBasePath.mac
+
+  const basePath = expandPath(rawBase)
+  if (!basePath) return null
 
   const fullPath = join(basePath, tool.localSourcePath)
   return existsSync(fullPath) ? fullPath : null

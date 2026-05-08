@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, existsSync, statSync } from 'fs'
+import { copyFileSync, mkdirSync, existsSync, statSync, accessSync, constants } from 'fs'
 import { join, basename, dirname } from 'path'
 import { exec } from 'child_process'
 import type { ToolManifest } from '../../../shared/types'
@@ -12,22 +12,53 @@ function resolveSourceFile(sourcePath: string, fileName: string): string {
   return sourcePath
 }
 
+function isWritable(dir: string): boolean {
+  try {
+    accessSync(dir, constants.W_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function ensureWritable(dir: string): Promise<void> {
+  if (process.platform !== 'darwin' || isWritable(dir)) return Promise.resolve()
+
+  return new Promise((resolve, reject) => {
+    const escaped = dir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    exec(
+      `osascript -e 'do shell script "chmod -R g+w \\"${escaped}\\"" with administrator privileges'`,
+      (error) => {
+        if (error) reject(new Error(`Failed to set directory permissions: ${error.message}`))
+        else resolve()
+      }
+    )
+  })
+}
+
 function copyWithElevation(src: string, dest: string): Promise<void> {
   try {
     copyFileSync(src, dest)
     return Promise.resolve()
   } catch (err: unknown) {
     const error = err as NodeJS.ErrnoException
-    if (error.code === 'EPERM' && process.platform === 'win32') {
-      return new Promise((resolve, reject) => {
-        const escapedSrc = src.replace(/'/g, "''")
-        const escapedDest = dest.replace(/'/g, "''")
-        const cmd = `Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command "Copy-Item -Path ''${escapedSrc}'' -Destination ''${escapedDest}'' -Force"' -Verb RunAs -Wait`
-        exec(`powershell -Command "${cmd}"`, (error) => {
-          if (error) reject(new Error(`Admin copy failed: ${error.message}`))
-          else resolve()
+    if (error.code === 'EACCES' || error.code === 'EPERM') {
+      if (process.platform === 'win32') {
+        return new Promise((resolve, reject) => {
+          const escapedSrc = src.replace(/'/g, "''")
+          const escapedDest = dest.replace(/'/g, "''")
+          const cmd = `Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command "Copy-Item -Path ''${escapedSrc}'' -Destination ''${escapedDest}'' -Force"' -Verb RunAs -Wait`
+          exec(`powershell -Command "${cmd}"`, (error) => {
+            if (error) reject(new Error(`Admin copy failed: ${error.message}`))
+            else resolve()
+          })
         })
-      })
+      } else {
+        const dir = join(dest, '..')
+        return ensureWritable(dir).then(() => {
+          copyFileSync(src, dest)
+        })
+      }
     }
     throw err
   }

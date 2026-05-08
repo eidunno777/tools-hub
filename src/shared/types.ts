@@ -16,7 +16,7 @@ export type InstallStatus = 'not_installed' | 'installed' | 'update_available' |
 export interface InstallDetection {
   method: 'file_exists' | 'folder_exists' | 'registry_check' | 'custom'
   relativePath?: string
-  absolutePath?: string
+  absolutePath?: string | { windows: string; mac: string }
 }
 
 export interface PlatformInstaller {

@@ -5,6 +5,41 @@ import type { ToolType } from '../../shared/types'
 
 const isWin = process.platform === 'win32'
 
+/** Expand ~ and single-level globs (* in directory names) in a path */
+export function expandPath(p: string): string | null {
+  // Expand ~
+  let resolved = p.startsWith('~') ? p.replace(/^~/, homedir()) : p
+
+  // If no glob, return as-is (checking existence is caller's job)
+  if (!resolved.includes('*')) return resolved
+
+  // Expand the first glob segment
+  const parts = resolved.split('/')
+  let built = ''
+  for (const part of parts) {
+    if (!part) {
+      built = '/'
+      continue
+    }
+    if (part.includes('*')) {
+      // Convert glob to a regex check on directory entries
+      const pattern = new RegExp('^' + part.replace(/\*/g, '.*') + '$')
+      try {
+        const entries = readdirSync(built || '/', { withFileTypes: true })
+        const match = entries.find((e) => e.isDirectory() && pattern.test(e.name))
+        if (!match) return null
+        built = join(built, match.name)
+      } catch {
+        return null
+      }
+    } else {
+      built = join(built, part)
+    }
+  }
+
+  return built
+}
+
 /** Find the C4D user preferences plugins directory for a given app path */
 function resolveC4dUserPluginsDir(appPath: string): string {
   return resolveC4dUserDir(appPath, 'prefs', 'plugins') || join(appPath, 'plugins')
@@ -13,7 +48,9 @@ function resolveC4dUserPluginsDir(appPath: string): string {
 /** Find a C4D user preferences subdirectory for a given app path */
 function resolveC4dUserDir(appPath: string, ...subPath: string[]): string {
   const appName = basename(appPath)
-  const maxonDir = join(homedir(), 'AppData', 'Roaming', 'Maxon')
+  const maxonDir = isWin
+    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
+    : join(homedir(), 'Library', 'Preferences', 'Maxon')
 
   if (existsSync(maxonDir)) {
     try {
@@ -30,6 +67,13 @@ function resolveC4dUserDir(appPath: string, ...subPath: string[]): string {
   return join(appPath, ...subPath)
 }
 
+/** Resolve the AE subdirectory — on Windows it's nested under "Support Files", on Mac it's flat */
+function aeDir(appPath: string, ...subPath: string[]): string {
+  return isWin
+    ? join(appPath, 'Support Files', ...subPath)
+    : join(appPath, ...subPath)
+}
+
 export function resolveInstallPath(
   toolType: ToolType,
   appPath?: string,
@@ -39,8 +83,8 @@ export function resolveInstallPath(
     case 'jsx_script':
       if (!appPath) throw new Error('App path required for jsx_script')
       return isScriptUIPanel
-        ? join(appPath, 'Support Files', 'Scripts', 'ScriptUI Panels')
-        : join(appPath, 'Support Files', 'Scripts')
+        ? join(aeDir(appPath, 'Scripts'), 'ScriptUI Panels')
+        : aeDir(appPath, 'Scripts')
 
     case 'cep_extension':
       return isWin
@@ -49,15 +93,15 @@ export function resolveInstallPath(
 
     case 'ae_preset':
       if (!appPath) throw new Error('App path required for ae_preset')
-      return join(appPath, 'Support Files', 'User Presets')
+      return aeDir(appPath, 'User Presets')
 
     case 'ae_template':
       if (!appPath) throw new Error('App path required for ae_template')
-      return join(appPath, 'Support Files', 'Scripts')
+      return aeDir(appPath, 'Scripts')
 
     case 'ae_plugin':
       if (!appPath) throw new Error('App path required for ae_plugin')
-      return join(appPath, 'Support Files', 'Plug-ins')
+      return aeDir(appPath, 'Plug-ins')
 
     case 'c4d_plugin':
       if (!appPath) throw new Error('App path required for c4d_plugin')
