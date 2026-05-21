@@ -5,7 +5,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build": "node scripts/generate-icon.mjs && electron-vite build",
     "preview": "electron-vite preview",
     "build-catalog": "tsx scripts/build-catalog.ts",
     "postinstall": "electron-builder install-app-deps"
@@ -30,6 +30,7 @@
     "electron": "^32.3.3",
     "electron-builder": "^25.0.0",
     "electron-vite": "^3.1.0",
+    "sharp": "^0.34.5",
     "tailwindcss": "^4.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
@@ -41,20 +42,26 @@
       "output": "dist"
     },
     "extraResources": [
-      { "from": "catalog.json", "to": "catalog.json" },
-      { "from": "logo", "to": "logo" }
+      {
+        "from": "catalog.json",
+        "to": "catalog.json"
+      },
+      {
+        "from": "logo",
+        "to": "logo"
+      }
     ],
     "win": {
       "target": [
         "nsis"
       ],
-      "icon": "logo/RL_Logo.png"
+      "icon": "logo/EWL_Tools_Manager_Logo.png"
     },
     "mac": {
       "target": [
         "dmg"
       ],
-      "icon": "logo/RL_Logo.png"
+      "icon": "logo/EWL_Tools_Manager_Logo.png"
     }
   }
 }

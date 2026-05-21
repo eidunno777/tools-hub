@@ -4,8 +4,8 @@ import { registerIpcHandlers } from './ipc-handlers'
 
 function getIconPath(): string {
   return app.isPackaged
-    ? join(process.resourcesPath, 'logo', 'RL_Logo.png')
-    : join(app.getAppPath(), 'logo', 'RL_Logo.png')
+    ? join(process.resourcesPath, 'logo', 'EWL_Tools_Manager_Logo.png')
+    : join(app.getAppPath(), 'logo', 'EWL_Tools_Manager_Logo.png')
 }
 
 function createWindow(): BrowserWindow {
