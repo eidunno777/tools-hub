@@ -1,10 +1,10 @@
 {
   "catalogVersion": "1.0.0",
-  "generatedAt": "2026-05-01T21:23:48.110Z",
+  "generatedAt": "2026-05-20T20:00:00.000Z",
   "remoteCatalogUrl": "",
   "toolsBasePath": {
-    "windows": "G:\\Shared drives\\HzOS_Active Workstreams\\Global_Assets\\Tools",
-    "mac": "~/Library/CloudStorage/GoogleDrive-*/Shared drives/HzOS_Active Workstreams/Global_Assets/Tools"
+    "windows": "G:\\My Drive\\Tools\\EWL-Tools-Manager",
+    "mac": "~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager"
   },
   "categories": [
     {
@@ -34,57 +34,50 @@
   ],
   "tools": [
     {
-      "id": "hzos-motion-tokens-ae",
-      "name": "HzOS Motion Tokens",
-      "description": "Motion token system for After Effects — standardized easing and timing",
-      "category": "ae",
-      "toolType": "cep_extension",
-      "version": "2.0.0",
-      "author": "Eddie Livingstone",
-      "downloadUrl": "",
-      "localSourcePath": "HzOS_Motion_Tokens/ae-motion-plugin",
-      "folderName": "com.horizonos.motion.tokens",
-      "installDetection": {
-        "method": "folder_exists",
-        "relativePath": "com.horizonos.motion.tokens"
-      },
-      "icon": "zap",
-      "requiresAppVersion": false
-    },
-    {
-      "id": "hzos-motion-tokens-c4d",
-      "name": "HzOS Motion Tokens",
-      "description": "Motion token system for Cinema 4D — standardized easing and timing",
-      "category": "c4d",
-      "toolType": "c4d_plugin",
-      "version": "2.0.0",
-      "author": "Eddie Livingstone",
-      "downloadUrl": "",
-      "localSourcePath": "HzOS_Motion_Tokens/c4d-motion-plugin",
-      "folderName": "hzos-motion-tokens-c4d",
-      "installDetection": {
-        "method": "folder_exists",
-        "relativePath": "hzos-motion-tokens-c4d"
-      },
-      "icon": "zap",
-      "requiresAppVersion": true,
-      "appId": "cinema4d"
-    },
-    {
-      "id": "hzos-motion-tokens-figma",
-      "name": "HzOS Motion Tokens",
-      "description": "Motion token presets for Figma prototyping",
-      "category": "figma",
-      "toolType": "figma_plugin",
+      "id": "ewl-motion-lab",
+      "name": "Motion Lab",
+      "description": "Motion authoring + spec-driven Dev Mode. Figma launcher, AE/C4D plugins, ProtoHub publishing.",
+      "category": "os",
+      "toolType": "bundle",
       "version": "1.0.0",
-      "author": "Eddie Livingstone",
+      "author": "EWL",
       "downloadUrl": "",
-      "openUrl": "",
+      "localSourcePath": "Motion-Lab",
       "installDetection": {
-        "method": "custom"
+        "method": "file_exists",
+        "absolutePath": {
+          "mac":     "~/Applications/Motion Lab/.install-manifest.json",
+          "windows": "%USERPROFILE%/Motion Lab/.install-manifest.json"
+        }
       },
       "icon": "zap",
-      "requiresAppVersion": false
+      "requiresAppVersion": false,
+      "installRoot": {
+        "mac":     "~/Applications/Motion Lab",
+        "windows": "%USERPROFILE%/Motion Lab"
+      },
+      "preserveOnUpdate": [
+        "projects/",
+        "node_modules/",
+        ".backups/",
+        ".install-channel.json",
+        ".drive-sync.config",
+        "Motion Lab.app",
+        "Motion Lab.exe"
+      ],
+      "requires": { "node": ">=20.0.0" },
+      "postInstall": {
+        "mac":     "scripts/install.command",
+        "windows": "scripts/install.cmd"
+      },
+      "postUpdate": {
+        "mac":     "scripts/install.command",
+        "windows": "scripts/install.cmd"
+      },
+      "preUninstall": {
+        "mac":     "scripts/uninstall.command",
+        "windows": "scripts/uninstall.cmd"
+      }
     },
     {
       "id": "squirclizer",
@@ -113,7 +106,7 @@
       "category": "ae",
       "toolType": "jsx_script",
       "version": "1.0.0",
-      "author": "VR Art Team",
+      "author": "EWL",
       "downloadUrl": "",
       "localSourcePath": "Ae/AE_Missing_Assets_Scan",
       "fileName": "Missing Assets Scan.jsx",
@@ -130,15 +123,15 @@
       ]
     },
     {
-      "id": "vr-art-project-template",
-      "name": "VR Art Project Template",
+      "id": "ewl-ae-project-template",
+      "name": "EWL Ae Project Template",
       "description": "Standard AE project folder structure and starter template",
       "category": "ae",
       "toolType": "ae_template",
       "version": "4.0.0",
-      "author": "VR Art Team",
+      "author": "EWL",
       "downloadUrl": "",
-      "localSourcePath": "Ae/VR_Art_Project_Template",
+      "localSourcePath": "Ae/EWL_Ae_Project_Template",
       "fileName": "VR Art Project Template.jsx",
       "installDetection": {
         "method": "file_exists",
@@ -149,52 +142,66 @@
       "appId": "aftereffects"
     },
     {
-      "id": "camera-rig-loader",
-      "name": "Camera Rig Loader",
-      "description": "Load standard camera rig into Cinema 4D scenes",
+      "id": "motion-manager",
+      "name": "Motion Manager",
+      "description": "Animation easing and motion presets manager for Cinema 4D",
       "category": "c4d",
       "toolType": "c4d_plugin",
-      "version": "1.0.0",
-      "author": "VR Art Team",
+      "version": "1.2.3",
+      "author": "aescripts",
       "downloadUrl": "",
-      "localSourcePath": "C4D/CameraRigLoader",
-      "folderName": "CameraRigLoader",
+      "localSourcePath": "C4D/Motion Manager",
+      "folderName": "Motion Manager",
       "installDetection": {
         "method": "folder_exists",
-        "relativePath": "CameraRigLoader"
+        "relativePath": "Motion Manager"
       },
-      "icon": "camera",
+      "icon": "activity",
       "requiresAppVersion": true,
       "appId": "cinema4d"
     },
     {
-      "id": "create-project-tool",
-      "name": "Create Project Tool",
-      "description": "Right-click context menu to create standardized project folder structures",
+      "id": "scene-nulls",
+      "name": "Scene Nulls",
+      "description": "Generate scene null objects from a template in Cinema 4D",
+      "category": "c4d",
+      "toolType": "c4d_script",
+      "version": "1.0.0",
+      "author": "EWL",
+      "downloadUrl": "",
+      "localSourcePath": "C4D/scripts/Scene_Nulls",
+      "folderName": "Scene_Nulls",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "Scene_Nulls"
+      },
+      "icon": "layers",
+      "requiresAppVersion": true,
+      "appId": "cinema4d"
+    },
+    {
+      "id": "ewl-project-tool",
+      "name": "EWL Project Tool",
+      "description": "Right-click context menu (folder background + Desktop) that scaffolds an EWL project folder structure.",
       "category": "os",
       "toolType": "os_tool",
       "version": "1.0.0",
-      "author": "VR Art Team",
+      "author": "EWL",
       "downloadUrl": "",
-      "localSourcePath": "HzOS_ProjectTool",
+      "localSourcePath": "OS/EWL_Project_Tool",
       "installDetection": {
         "method": "file_exists",
         "absolutePath": {
-          "windows": "C:\\HzOS_ProjectTool\\CreateProjectStructure.ps1",
-          "mac": "/usr/local/bin/HzOS_ProjectTool/CreateProjectStructure.sh"
+          "windows": "C:\\Program Files\\EWL Project Tool\\ewl.exe"
         }
       },
       "icon": "folder-plus",
       "requiresAppVersion": false,
       "platformInstaller": {
         "windows": {
-          "type": "bat",
-          "path": "install.bat",
-          "requiresAdmin": true
-        },
-        "mac": {
-          "type": "command",
-          "path": "Install.command"
+          "type": "exe",
+          "path": "installer/Output/EwlProjectTool-Setup.exe",
+          "requiresAdmin": false
         }
       }
     }

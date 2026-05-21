@@ -10,7 +10,7 @@ export function AppHeader({ onRefresh }: AppHeaderProps) {
     <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 drag-region">
       <div className="flex items-center gap-2.5">
         <img src={logoImg} alt="Logo" className="w-6 h-6" />
-        <h1 className="text-lg font-semibold tracking-tight">VR Art Tools</h1>
+        <h1 className="text-lg font-semibold tracking-tight">EWL Tools Manager</h1>
       </div>
       <div className="flex items-center gap-2 no-drag">
         <button

@@ -14,7 +14,8 @@ function createWindow(): BrowserWindow {
     height: 900,
     minWidth: 500,
     minHeight: 600,
-    show: false,
+    title: 'EWL Tools Manager',
+    show: !app.isPackaged ? true : false,
     autoHideMenuBar: true,
     titleBarStyle: 'hiddenInset',
     icon: getIconPath(),
@@ -26,7 +27,26 @@ function createWindow(): BrowserWindow {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+    // DEBUG: open DevTools in dev so we can see renderer errors / IPC hangs
+    if (!app.isPackaged) mainWindow.webContents.openDevTools({ mode: 'detach' })
   })
+
+  // DEBUG: in dev, force-show the window and open DevTools even if
+  // ready-to-show never fires (e.g., renderer error before first paint).
+  if (!app.isPackaged) {
+    mainWindow.webContents.on('did-finish-load', () => {
+      console.log('[main] did-finish-load — forcing window show + DevTools')
+      mainWindow.show()
+      mainWindow.webContents.openDevTools({ mode: 'detach' })
+    })
+    mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+      console.error(`[main] did-fail-load code=${code} desc=${desc} url=${url}`)
+      mainWindow.show()
+    })
+    mainWindow.webContents.on('render-process-gone', (_e, details) => {
+      console.error(`[main] render-process-gone reason=${details.reason} exitCode=${details.exitCode}`)
+    })
+  }
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -43,7 +63,7 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.meta.vr-art-tools')
+  app.setAppUserModelId('com.ewl.tools')
 
   registerIpcHandlers()
   createWindow()

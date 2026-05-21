@@ -10,6 +10,13 @@ export type ToolType =
   | 'c4d_script'
   | 'figma_plugin'
   | 'os_tool'
+  /**
+   * `bundle` — a manifest-tracked install bundle living at a flat
+   * install root (e.g. ~/Applications/Motion Lab/). Used for
+   * full applications, not just plugins. See
+   * src/main/services/install-strategies/bundle.ts.
+   */
+  | 'bundle'
 
 export type InstallStatus = 'not_installed' | 'installed' | 'update_available' | 'installing' | 'uninstalling' | 'error'
 
@@ -22,6 +29,42 @@ export interface InstallDetection {
 export interface PlatformInstaller {
   windows?: { type: 'bat' | 'ps1' | 'exe'; path: string; requiresAdmin?: boolean }
   mac?: { type: 'command' | 'sh'; path: string }
+}
+
+/**
+ * Path-per-platform — used by every bundle field that resolves to a
+ * filesystem location (installRoot, postInstall, postUpdate,
+ * preUninstall). Strings are passed through `expandPath()` which
+ * understands `~` and `%USERPROFILE%`.
+ */
+export interface PlatformPath {
+  mac?: string
+  windows?: string
+}
+
+/**
+ * Runtime requirements gated by VR-Art-Tools BEFORE invoking the
+ * bundle install. Currently only Node version range; extend as we
+ * add more.
+ */
+export interface BundleRequirements {
+  /** semver range understood by Node's built-in `process.version`. */
+  node?: string
+}
+
+/**
+ * Shape of `.install-manifest.json` that ships inside every bundle.
+ * Produced by `HzOS-Motion-System/scripts/build-install-bundle.mjs`
+ * and consumed by both VR-Art-Tools' bundle strategy and the
+ * standalone `apply-manifest-diff.mjs` helper.
+ */
+export interface ManagedFileManifest {
+  schemaVersion: number
+  version: string
+  builtAt: string
+  /** Path prefixes the installer must preserve across updates. */
+  preserveOnUpdate: string[]
+  files: Array<{ path: string; sha256: string; size: number }>
 }
 
 export interface ToolManifest {
@@ -46,6 +89,20 @@ export interface ToolManifest {
   isScriptUIPanel?: boolean
   /** Relative path within the shared tools directory (G: drive) */
   localSourcePath?: string
+
+  // ─── bundle-only fields ───────────────────────────────────────────
+  /** Flat directory the bundle is copied into. */
+  installRoot?: PlatformPath
+  /** Path prefixes to skip on update copy (e.g. `projects/`, `node_modules/`). */
+  preserveOnUpdate?: string[]
+  /** Hard prerequisites checked BEFORE we touch the filesystem. */
+  requires?: BundleRequirements
+  /** Script (relative to install root) to run after a fresh install. */
+  postInstall?: PlatformPath
+  /** Script to run after an in-place update. Usually same as postInstall. */
+  postUpdate?: PlatformPath
+  /** Script to run before uninstall (clean up services etc). */
+  preUninstall?: PlatformPath
 }
 
 export interface CategoryInfo {
@@ -70,9 +127,21 @@ export interface AppVersion {
   path: string
 }
 
+/**
+ * Detected host applications + (optionally) a detected Node version.
+ * Node is surfaced so bundle tools can show a "Install Node 20" CTA
+ * inline on their card BEFORE the user clicks Install. See
+ * src/renderer/src/components/ToolCard.tsx.
+ *
+ * `node` is intentionally a plain `{ version }` — no methods —
+ * because this struct crosses the Electron IPC boundary and
+ * structured-clone cannot transfer functions. Range checking lives
+ * in src/shared/node-version.ts (`nodeSatisfies`).
+ */
 export interface DetectedApps {
   afterEffects: AppVersion[]
   cinema4d: AppVersion[]
+  node?: { version: string } | null
 }
 
 export interface ToolState {

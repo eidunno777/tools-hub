@@ -16,7 +16,7 @@ export function downloadFromGoogleDrive(
   onProgress?: (progress: DownloadProgress) => void
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const tempDir = join(app.getPath('temp'), 'vr-art-tools')
+    const tempDir = join(app.getPath('temp'), 'ewl-tools')
     mkdirSync(tempDir, { recursive: true })
     const destPath = join(tempDir, fileName)
 

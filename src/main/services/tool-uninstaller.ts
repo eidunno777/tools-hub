@@ -1,9 +1,10 @@
-import { existsSync, unlinkSync, rmSync, accessSync, constants } from 'fs'
+import { existsSync, unlinkSync, rmSync, accessSync, constants, readFileSync } from 'fs'
 import { join, dirname } from 'path'
 import { homedir } from 'os'
-import { exec } from 'child_process'
-import type { ToolManifest, InstallResult } from '../../shared/types'
+import { exec, execSync } from 'child_process'
+import type { ToolManifest, InstallResult, ManagedFileManifest } from '../../shared/types'
 import { getDetectionPathsForVersion } from './install-detector'
+import { expandPath } from './path-resolver'
 
 function isWritable(dir: string): boolean {
   try {
@@ -146,6 +147,86 @@ export async function uninstallTool(
 
       case 'figma_plugin':
         return { success: false, error: 'Cannot uninstall Figma plugins locally' }
+
+      case 'bundle': {
+        // Bundle uninstall:
+        //   1. Run preUninstall script if present (LaunchAgent removal etc).
+        //   2. Delete every file listed in .install-manifest.json that isn't
+        //      under a preserveOnUpdate prefix.
+        //   3. Leave projects/, node_modules/, and the install root itself
+        //      in place. The user can `rm -rf` it explicitly if they want.
+        const rawRoot =
+          process.platform === 'win32' ? tool.installRoot?.windows : tool.installRoot?.mac
+        const installRoot = rawRoot ? expandPath(rawRoot) : null
+        if (!installRoot || !existsSync(installRoot)) {
+          return { success: false, error: 'Install root not found' }
+        }
+
+        // 1. preUninstall (best-effort)
+        const preRaw = process.platform === 'win32'
+          ? tool.preUninstall?.windows
+          : tool.preUninstall?.mac
+        if (preRaw) {
+          const preAbs = preRaw.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(preRaw)
+            ? preRaw
+            : join(installRoot, preRaw)
+          if (existsSync(preAbs)) {
+            try {
+              if (process.platform === 'win32') {
+                execSync(`"${preAbs}"`, {
+                  cwd: installRoot,
+                  env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+                  stdio: 'ignore',
+                })
+              } else {
+                execSync(`bash "${preAbs}"`, {
+                  cwd: installRoot,
+                  env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+                  stdio: 'ignore',
+                })
+              }
+            } catch {
+              // Best-effort — don't abort uninstall on a preUninstall failure.
+            }
+          }
+        }
+
+        // 2. Manifest-driven file deletion
+        const manifestPath = join(installRoot, '.install-manifest.json')
+        if (existsSync(manifestPath)) {
+          try {
+            const manifest = JSON.parse(
+              readFileSync(manifestPath, 'utf8')
+            ) as ManagedFileManifest
+            const preserve = manifest.preserveOnUpdate || []
+            for (const f of manifest.files) {
+              if (preserve.some((p) => f.path === p.replace(/\/$/, '') || f.path.startsWith(p))) continue
+              const abs = join(installRoot, f.path)
+              if (existsSync(abs)) {
+                try {
+                  unlinkSync(abs)
+                } catch {
+                  /* ignore */
+                }
+              }
+            }
+            unlinkSync(manifestPath)
+          } catch {
+            return { success: false, error: 'Failed to parse install manifest' }
+          }
+        }
+
+        // 3. Channel marker is no longer meaningful without a manifest.
+        const channelFile = join(installRoot, '.install-channel.json')
+        if (existsSync(channelFile)) {
+          try {
+            unlinkSync(channelFile)
+          } catch {
+            /* ignore */
+          }
+        }
+        break
+      }
 
       default:
         return { success: false, error: `Unknown tool type: ${tool.toolType}` }

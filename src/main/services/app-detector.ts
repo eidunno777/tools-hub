@@ -1,5 +1,6 @@
 import { readdirSync, existsSync } from 'fs'
 import { join } from 'path'
+import { exec } from 'child_process'
 import type { AppVersion, DetectedApps } from '../../shared/types'
 
 function scanDirectory(basePath: string, pattern: RegExp): AppVersion[] {
@@ -47,6 +48,52 @@ export function detectApps(): DetectedApps {
 
   return {
     afterEffects,
-    cinema4d: Array.from(uniqueC4D.values())
+    cinema4d: Array.from(uniqueC4D.values()),
+    // Pull from the cached value populated at startup. We deliberately
+    // do NOT do a sync `execSync('node --version')` here — Electron's
+    // GUI process inherits a sparse PATH, and on some macOS setups the
+    // posix_spawn(2) lookup for `node` blocked indefinitely (the IPC
+    // hang on "Loading tools…"). See detectNodeVersionAsync() below.
+    node: cachedNodeVersion
   }
 }
+
+// ─── Async, fire-and-forget Node detection ────────────────────────────
+//
+// Started at module-load time and cached. detectApps() reads the
+// cache; if the probe hasn't finished yet, callers see `null` and
+// either (a) bundle tools that don't require Node ignore it, or
+// (b) the renderer's "Install Node X" CTA shows pessimistically.
+// Once the probe resolves we update the cache; the next render after
+// the user clicks Refresh picks up the real value.
+let cachedNodeVersion: { version: string } | null = null
+
+export function detectNodeVersionAsync(): Promise<{ version: string } | null> {
+  return new Promise((resolve) => {
+    // Use a login-style shell so it picks up the user's PATH
+    // (Homebrew / nvm / volta etc.) the same way Terminal does.
+    // Hard 1.5s timeout so a hung lookup never blocks detection.
+    const child = exec(
+      'node --version',
+      { timeout: 1500, shell: '/bin/bash' },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve(null)
+          return
+        }
+        const raw = stdout.toString().trim()
+        const version = raw.startsWith('v') ? raw.slice(1) : raw
+        const result = version ? { version } : null
+        cachedNodeVersion = result
+        resolve(result)
+      }
+    )
+    // Belt-and-suspenders: if the timeout fires, exec() emits 'error'
+    // but it's still worth killing the child explicitly.
+    child.on('error', () => resolve(null))
+  })
+}
+
+// Kick off detection eagerly so by the time the renderer asks for
+// detectedApps the value is usually already cached.
+detectNodeVersionAsync()

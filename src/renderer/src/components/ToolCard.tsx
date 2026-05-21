@@ -1,6 +1,7 @@
 import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { getIcon } from '../lib/icons'
 import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
+import { nodeSatisfies } from '../../../shared/node-version'
 
 interface ToolCardProps {
   toolState: ToolState
@@ -156,8 +157,15 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
 
   const Icon = getIcon(tool.icon)
 
-  // Simple tools (no app versions needed): OS tools, Figma plugins, etc.
+  // Simple tools (no app versions needed): OS tools, Figma plugins, bundle tools, etc.
   if (!tool.requiresAppVersion) {
+    // Bundle tools may require a specific Node version. Surface that
+    // BEFORE we let the user click Install — saves a failed
+    // postInstall and the resulting "wat happened" support ticket.
+    const nodeRequired = tool.requires?.node
+    const nodeOk = nodeSatisfies(detectedApps?.node?.version, nodeRequired)
+    const showNodeCta = !!nodeRequired && !nodeOk && installStatus !== 'installed'
+
     return (
       <div className="p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }}>
         <div className="flex items-center gap-4">
@@ -178,7 +186,19 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
         </div>
 
         <div className="mt-3 ml-14">
-          {installStatus === 'uninstalling' ? (
+          {showNodeCta ? (
+            <a
+              href="https://nodejs.org/en/download/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
+              title={`Requires Node ${nodeRequired}; detected: ${detectedApps?.node?.version ?? 'not installed'}`}
+            >
+              <AlertCircle size={10} />
+              <span>Install Node {nodeRequired.replace(/[^\d.]/g, '')}</span>
+              <ExternalLink size={10} />
+            </a>
+          ) : installStatus === 'uninstalling' ? (
             <span className="relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-orange-500/10 border border-orange-500/20 text-xs text-orange-300 overflow-hidden">
               <Loader2 size={10} className="animate-spin" />
               <span>Uninstalling...</span>

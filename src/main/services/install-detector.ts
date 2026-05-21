@@ -79,6 +79,51 @@ export function checkInstallStatus(
 ): InstallStatus {
   const detection = tool.installDetection
 
+  // ─── bundle tools ────────────────────────────────────────────────
+  // Detection: existence + version comparison via .install-manifest.json
+  // at the install root. The catalog's absolutePath points at the
+  // manifest itself, so existsSync(absPath) is the "installed?" check.
+  // Update detection compares the manifest's `version` against the
+  // source bundle's manifest (mirrored on the Drive share).
+  if (tool.toolType === 'bundle') {
+    const rawAbs = detection.absolutePath
+    const absPath =
+      typeof rawAbs === 'string'
+        ? rawAbs
+        : rawAbs
+          ? process.platform === 'win32' ? rawAbs.windows : rawAbs.mac
+          : undefined
+    if (!absPath) return 'not_installed'
+    const resolved = expandPath(absPath)
+    if (!resolved || !existsSync(resolved)) return 'not_installed'
+
+    if (!catalog) return 'installed'
+
+    // Compare versions: read local manifest and source manifest.
+    try {
+      const localManifest = JSON.parse(readFileSync(resolved, 'utf8')) as {
+        version?: string
+      }
+      const sourceDir = resolveSourcePath(tool, catalog)
+      if (!sourceDir) return 'installed'
+      const sourceManifestPath = join(sourceDir, '.install-manifest.json')
+      if (!existsSync(sourceManifestPath)) return 'installed'
+      const sourceManifest = JSON.parse(readFileSync(sourceManifestPath, 'utf8')) as {
+        version?: string
+      }
+      if (
+        localManifest.version &&
+        sourceManifest.version &&
+        localManifest.version !== sourceManifest.version
+      ) {
+        return 'update_available'
+      }
+      return 'installed'
+    } catch {
+      return 'installed'
+    }
+  }
+
   // OS tools with absolute paths
   if (detection.absolutePath) {
     const absPath = typeof detection.absolutePath === 'string'

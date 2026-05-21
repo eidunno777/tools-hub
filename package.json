@@ -1,7 +1,7 @@
 {
-  "name": "vr-art-tools",
+  "name": "ewl-tools",
   "version": "1.0.0",
-  "description": "VR Art Team tool installer",
+  "description": "EWL tool installer",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -35,8 +35,8 @@
     "typescript": "^5.7.0"
   },
   "build": {
-    "appId": "com.meta.vr-art-tools",
-    "productName": "VR Art Tools",
+    "appId": "com.ewl.tools",
+    "productName": "EWL Tools Manager",
     "directories": {
       "output": "dist"
     },

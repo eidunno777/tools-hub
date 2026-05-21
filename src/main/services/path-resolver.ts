@@ -5,12 +5,33 @@ import type { ToolType } from '../../shared/types'
 
 const isWin = process.platform === 'win32'
 
-/** Expand ~ and single-level globs (* in directory names) in a path */
+/** Expand ~ and single-level globs (* in directory names) in a path. Also
+ *  expands the Windows-style env-var syntax %USERPROFILE% / %APPDATA% /
+ *  %LOCALAPPDATA% used in some bundle-type catalog entries. */
 export function expandPath(p: string): string | null {
-  // Expand ~
-  let resolved = p.startsWith('~') ? p.replace(/^~/, homedir()) : p
+  let resolved = p
 
-  // If no glob, return as-is (checking existence is caller's job)
+  // Expand Windows env vars like %USERPROFILE% / %LOCALAPPDATA% / %APPDATA%
+  // regardless of platform — mac/linux installs of these tools are rare,
+  // but our catalog entries are cross-platform and we want a clean failure
+  // mode (return null) rather than half-resolved paths.
+  resolved = resolved.replace(/%([^%]+)%/g, (_, name) => {
+    const fromEnv = process.env[name]
+    if (fromEnv) return fromEnv
+    if (name === 'USERPROFILE') return homedir()
+    if (name === 'APPDATA') return join(homedir(), 'AppData', 'Roaming')
+    if (name === 'LOCALAPPDATA') return join(homedir(), 'AppData', 'Local')
+    return ''
+  })
+
+  // Expand ~
+  if (resolved.startsWith('~')) resolved = resolved.replace(/^~/, homedir())
+
+  // Normalize backslashes to forward slashes for glob walking. join()
+  // re-normalizes per platform at the end.
+  resolved = resolved.replace(/\\/g, '/')
+
+  // If no glob, return as-is (existence check is caller's job)
   if (!resolved.includes('*')) return resolved
 
   // Expand the first glob segment
@@ -22,7 +43,6 @@ export function expandPath(p: string): string | null {
       continue
     }
     if (part.includes('*')) {
-      // Convert glob to a regex check on directory entries
       const pattern = new RegExp('^' + part.replace(/\*/g, '.*') + '$')
       try {
         const entries = readdirSync(built || '/', { withFileTypes: true })

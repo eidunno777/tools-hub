@@ -11,6 +11,7 @@ import { installAeTemplate } from './install-strategies/ae-template'
 import { installC4dPlugin } from './install-strategies/c4d-plugin'
 import { installFigmaPlugin } from './install-strategies/figma-plugin'
 import { installOsTool } from './install-strategies/os-tool'
+import { installBundle } from './install-strategies/bundle'
 
 function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
   window.webContents.send('install-progress', progress)
@@ -18,7 +19,7 @@ function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
 
 function extractZip(zipPath: string): string {
   const zip = new AdmZip(zipPath)
-  const extractDir = join(app.getPath('temp'), 'vr-art-tools', 'extracted-' + Date.now())
+  const extractDir = join(app.getPath('temp'), 'ewl-tools', 'extracted-' + Date.now())
   mkdirSync(extractDir, { recursive: true })
   zip.extractAllTo(extractDir, true)
   return extractDir
@@ -114,6 +115,39 @@ export async function installTool(
     }
 
     // Route to install strategy
+    //
+    // The `bundle` strategy is special: it doesn't use `resolveInstallPath`
+    // (which is plugin/AE/C4D-oriented). Instead it reads `tool.installRoot`
+    // directly and treats the localSource (the mirrored dist-install/ on
+    // Drive) as the source-of-truth bundle root.
+    if (tool.toolType === 'bundle') {
+      const rawRoot =
+        process.platform === 'win32' ? tool.installRoot?.windows : tool.installRoot?.mac
+      const installRoot = rawRoot ? expandPath(rawRoot) : null
+      if (!installRoot) {
+        return { success: false, error: 'tool.installRoot missing for this platform' }
+      }
+      sendProgress(window, {
+        toolId: tool.id,
+        progress: 60,
+        stage: 'installing',
+        message: 'Installing bundle...'
+      })
+      await installBundle({
+        source: installSource,
+        installRoot,
+        tool,
+        window
+      })
+      sendProgress(window, {
+        toolId: tool.id,
+        progress: 100,
+        stage: 'done',
+        message: 'Installed!'
+      })
+      return { success: true }
+    }
+
     const installDir = resolveInstallPath(tool.toolType, appPath, tool.isScriptUIPanel)
 
     sendProgress(window, {
