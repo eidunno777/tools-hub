@@ -124,7 +124,7 @@
     },
     {
       "id": "ewl-ae-project-template",
-      "name": "EWL Ae Project Template",
+      "name": "Ae Project Template",
       "description": "Standard AE project folder structure and starter template",
       "category": "ae",
       "toolType": "ae_template",
@@ -181,7 +181,7 @@
     },
     {
       "id": "ewl-project-tool",
-      "name": "EWL Project Tool",
+      "name": "Project Template",
       "description": "Right-click context menu (folder background + Desktop) that scaffolds an EWL project folder structure.",
       "category": "os",
       "toolType": "os_tool",
