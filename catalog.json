@@ -1,11 +1,7 @@
 {
   "catalogVersion": "1.0.0",
-  "generatedAt": "2026-05-20T20:00:00.000Z",
+  "generatedAt": "2026-05-22T14:18:39.046Z",
   "remoteCatalogUrl": "",
-  "toolsBasePath": {
-    "windows": "G:\\My Drive\\Tools\\EWL-Tools-Manager",
-    "mac": "~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager"
-  },
   "categories": [
     {
       "id": "ae",
@@ -36,24 +32,25 @@
     {
       "id": "ewl-motion-lab",
       "name": "Motion Lab",
-      "description": "Motion authoring + spec-driven Dev Mode. Figma launcher, AE/C4D plugins, ProtoHub publishing.",
+      "description": "Motion authoring & spec-driven Dev Mode. Includes Figma launcher and ProtoHub publishing.",
       "category": "os",
       "toolType": "bundle",
       "version": "1.0.0",
       "author": "EWL",
       "downloadUrl": "",
       "localSourcePath": "Motion-Lab",
+      "//-localSourcePath": "Parent prefix under toolsBasePath. The EWL Tools Manager's bundle strategy first looks for a flat layout (Drive/Motion-Lab/.install-manifest.json) and falls back to a per-arch subdir (Drive/Motion-Lab/dist-install-<target>/). Currently the post-commit sync mirrors the repo root directly, so the flat-layout fallback is what fires on install.",
       "installDetection": {
         "method": "file_exists",
         "absolutePath": {
-          "mac":     "~/Applications/Motion Lab/.install-manifest.json",
+          "mac": "~/Applications/Motion Lab/.install-manifest.json",
           "windows": "%USERPROFILE%/Motion Lab/.install-manifest.json"
         }
       },
       "icon": "zap",
       "requiresAppVersion": false,
       "installRoot": {
-        "mac":     "~/Applications/Motion Lab",
+        "mac": "~/Applications/Motion Lab",
         "windows": "%USERPROFILE%/Motion Lab"
       },
       "preserveOnUpdate": [
@@ -65,39 +62,90 @@
         "Motion Lab.app",
         "Motion Lab.exe"
       ],
-      "requires": { "node": ">=20.0.0" },
+      "appShim": {
+        "mac": {
+          "build": "scripts/build-app-shim.sh",
+          "path": "Motion Lab.app"
+        },
+        "windows": {
+          "build": "scripts/build-app-shim.ps1",
+          "path": "Motion Lab.exe"
+        }
+      },
+      "requires": {
+        "node": ">=20.0.0"
+      },
       "postInstall": {
-        "mac":     "scripts/install.command",
+        "mac": "scripts/install.command",
         "windows": "scripts/install.cmd"
       },
       "postUpdate": {
-        "mac":     "scripts/install.command",
+        "mac": "scripts/install.command",
         "windows": "scripts/install.cmd"
       },
       "preUninstall": {
-        "mac":     "scripts/uninstall.command",
+        "mac": "scripts/uninstall.command",
         "windows": "scripts/uninstall.cmd"
       }
     },
     {
-      "id": "squirclizer",
-      "name": "Squirclizer",
-      "description": "Squircle shape generator — corner smoothing for After Effects",
-      "category": "ae",
-      "toolType": "jsx_script",
-      "version": "13.0.0",
+      "id": "hzos-motion-system",
+      "name": "Motion Lab",
+      "description": "Motion authoring & spec-driven Dev Mode for Horizon OS. Includes Figma launcher, AE/C4D plugins, ProtoHub publishing.",
+      "category": "os",
+      "toolType": "bundle",
+      "version": "1.0.0",
       "author": "Eddie Livingstone",
       "downloadUrl": "",
-      "localSourcePath": "Ae/Squirclizer",
-      "fileName": "Squirclizer.jsx",
+      "localSourcePath": "HzOS-Motion-System",
+      "//-localSourcePath": "Parent prefix under toolsBasePath. VR-Art-Tools' bundle strategy appends `/dist-install-<target>` for the current machine's arch (mac-arm64 / mac-x64 / win-x64). The post-commit sync mirrors all three per-arch dirs into HzOS-Motion-System/ on Drive.",
       "installDetection": {
         "method": "file_exists",
-        "relativePath": "Squirclizer.jsx"
+        "absolutePath": {
+          "mac": "~/Applications/Motion Lab/.install-manifest.json",
+          "windows": "%USERPROFILE%/Motion Lab/.install-manifest.json"
+        }
       },
-      "icon": "sparkles",
-      "requiresAppVersion": true,
-      "appId": "aftereffects",
-      "isScriptUIPanel": true
+      "icon": "zap",
+      "requiresAppVersion": false,
+      "installRoot": {
+        "mac": "~/Applications/Motion Lab",
+        "windows": "%USERPROFILE%/Motion Lab"
+      },
+      "preserveOnUpdate": [
+        "projects/",
+        "node_modules/",
+        ".backups/",
+        ".install-channel.json",
+        ".drive-sync.config",
+        "Motion Lab.app",
+        "Motion Lab.exe"
+      ],
+      "appShim": {
+        "mac": {
+          "build": "scripts/build-app-shim.sh",
+          "path": "Motion Lab.app"
+        },
+        "windows": {
+          "build": "scripts/build-app-shim.ps1",
+          "path": "Motion Lab.exe"
+        }
+      },
+      "requires": {
+        "node": ">=20.0.0"
+      },
+      "postInstall": {
+        "mac": "scripts/install.command",
+        "windows": "scripts/install.cmd"
+      },
+      "postUpdate": {
+        "mac": "scripts/install.command",
+        "windows": "scripts/install.cmd"
+      },
+      "preUninstall": {
+        "mac": "scripts/uninstall.command",
+        "windows": "scripts/uninstall.cmd"
+      }
     },
     {
       "id": "missing-assets-scan",
@@ -118,13 +166,19 @@
       "requiresAppVersion": true,
       "appId": "aftereffects",
       "files": [
-        { "source": "Missing Assets Scan.jsx", "destination": "Missing Assets Scan.jsx" },
-        { "source": "FolderPicker.exe", "destination": "FolderPicker.exe" }
+        {
+          "source": "Missing Assets Scan.jsx",
+          "destination": "Missing Assets Scan.jsx"
+        },
+        {
+          "source": "FolderPicker.exe",
+          "destination": "FolderPicker.exe"
+        }
       ]
     },
     {
       "id": "ewl-ae-project-template",
-      "name": "Ae Project Template",
+      "name": "EWL Ae Project Template",
       "description": "Standard AE project folder structure and starter template",
       "category": "ae",
       "toolType": "ae_template",
@@ -161,27 +215,8 @@
       "appId": "cinema4d"
     },
     {
-      "id": "scene-nulls",
-      "name": "Scene Nulls",
-      "description": "Generate scene null objects from a template in Cinema 4D",
-      "category": "c4d",
-      "toolType": "c4d_script",
-      "version": "1.0.0",
-      "author": "EWL",
-      "downloadUrl": "",
-      "localSourcePath": "C4D/scripts/Scene_Nulls",
-      "folderName": "Scene_Nulls",
-      "installDetection": {
-        "method": "folder_exists",
-        "relativePath": "Scene_Nulls"
-      },
-      "icon": "layers",
-      "requiresAppVersion": true,
-      "appId": "cinema4d"
-    },
-    {
       "id": "ewl-project-tool",
-      "name": "Project Template",
+      "name": "EWL Project Tool",
       "description": "Right-click context menu (folder background + Desktop) that scaffolds an EWL project folder structure.",
       "category": "os",
       "toolType": "os_tool",
@@ -204,6 +239,80 @@
           "requiresAdmin": false
         }
       }
+    },
+    {
+      "id": "scene-nulls",
+      "name": "Scene Nulls",
+      "description": "Generate scene null objects from a template in Cinema 4D",
+      "category": "c4d",
+      "toolType": "c4d_script",
+      "version": "1.0.0",
+      "author": "EWL",
+      "downloadUrl": "",
+      "localSourcePath": "C4D/scripts/Scene_Nulls",
+      "folderName": "Scene_Nulls",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "Scene_Nulls"
+      },
+      "icon": "layers",
+      "requiresAppVersion": true,
+      "appId": "cinema4d",
+      "files": [
+        {
+          "source": "scene_nulls.py",
+          "destination": "scene_nulls.py"
+        },
+        {
+          "source": "Scene_Nulls_template.c4d",
+          "destination": "Scene_Nulls_template.c4d"
+        }
+      ]
+    },
+    {
+      "id": "squirclizer",
+      "name": "Squirclizer",
+      "description": "Squircle shape generator — corner smoothing for After Effects",
+      "category": "ae",
+      "toolType": "jsx_script",
+      "version": "13.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "localSourcePath": "Ae/Squirclizer",
+      "fileName": "Squirclizer.jsx",
+      "installDetection": {
+        "method": "file_exists",
+        "relativePath": "Squirclizer.jsx"
+      },
+      "icon": "sparkles",
+      "requiresAppVersion": true,
+      "appId": "aftereffects",
+      "isScriptUIPanel": true
+    },
+    {
+      "//": "STARTER MANIFEST — replace every TODO field below, then delete this // line and every //- hint line.",
+      "id": "TODO-tool-id-kebab-case",
+      "//-id": "Globally unique across all EWL tools. Convention: kebab-case, no 'ewl-tool-' prefix. The manager's catalog.json dedupes by this.",
+      "name": "TODO Tool Display Name",
+      "description": "TODO one-sentence description of what this tool does",
+      "category": "ae",
+      "//-category": "one of: ae | c4d | figma | os",
+      "toolType": "jsx_script",
+      "//-toolType": "ae: jsx_script | cep_extension | ae_plugin | ae_template  •  c4d: c4d_plugin | c4d_script  •  figma: figma_plugin  •  os: os_tool",
+      "version": "1.0.0",
+      "author": "Eddie Livingstone",
+      "downloadUrl": "",
+      "localSourcePath": "TODO/<Category>/<ToolFolder>",
+      "//-localSourcePath": "Path under G:/My Drive/Tools/EWL-Tools-Manager/ — must match the DRIVE_PATH tail in .drive-sync.config",
+      "fileName": "TODO Main File Name.jsx",
+      "installDetection": {
+        "method": "file_exists",
+        "relativePath": "TODO Main File Name.jsx"
+      },
+      "icon": "wrench",
+      "requiresAppVersion": true,
+      "appId": "aftereffects",
+      "//-appId": "aftereffects | cinema4d | figma  •  omit for os_tool"
     }
   ]
 }
