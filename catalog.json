@@ -89,65 +89,6 @@
       }
     },
     {
-      "id": "ewl-motion-system",
-      "name": "EWL Motion System",
-      "description": "Motion authoring & spec-driven Dev Mode. Includes Figma launcher, AE/C4D plugins, ProtoHub publishing.",
-      "category": "os",
-      "toolType": "bundle",
-      "version": "1.0.0",
-      "author": "EWL",
-      "downloadUrl": "",
-      "localSourcePath": "EWL-Motion-System",
-      "//-localSourcePath": "Parent prefix under toolsBasePath. EWL Motion System bundle strategy appends `/dist-install-<target>` for the current machine's arch (mac-arm64 / mac-x64 / win-x64). The post-commit sync mirrors all three per-arch dirs into EWL-Motion-System/ on Drive.",
-      "installDetection": {
-        "method": "file_exists",
-        "absolutePath": {
-          "mac": "~/Applications/Motion Lab/.install-manifest.json",
-          "windows": "%USERPROFILE%/Motion Lab/.install-manifest.json"
-        }
-      },
-      "icon": "zap",
-      "requiresAppVersion": false,
-      "installRoot": {
-        "mac": "~/Applications/Motion Lab",
-        "windows": "%USERPROFILE%/Motion Lab"
-      },
-      "preserveOnUpdate": [
-        "projects/",
-        "node_modules/",
-        ".backups/",
-        ".install-channel.json",
-        ".drive-sync.config",
-        "Motion Lab.app",
-        "Motion Lab.exe"
-      ],
-      "appShim": {
-        "mac": {
-          "build": "scripts/build-app-shim.sh",
-          "path": "Motion Lab.app"
-        },
-        "windows": {
-          "build": "scripts/build-app-shim.ps1",
-          "path": "Motion Lab.exe"
-        }
-      },
-      "requires": {
-        "node": ">=20.0.0"
-      },
-      "postInstall": {
-        "mac": "scripts/install.command",
-        "windows": "scripts/install.cmd"
-      },
-      "postUpdate": {
-        "mac": "scripts/install.command",
-        "windows": "scripts/install.cmd"
-      },
-      "preUninstall": {
-        "mac": "scripts/uninstall.command",
-        "windows": "scripts/uninstall.cmd"
-      }
-    },
-    {
       "id": "missing-assets-scan",
       "name": "Missing Assets Scan",
       "description": "Scan and relink missing footage in After Effects projects",
