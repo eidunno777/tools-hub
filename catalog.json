@@ -1,6 +1,6 @@
 {
   "catalogVersion": "1.0.0",
-  "generatedAt": "2026-05-24T18:58:24.603Z",
+  "generatedAt": "2026-05-24T19:03:44.438Z",
   "remoteCatalogUrl": "",
   "toolsBasePath": {
     "windows": "G:\\My Drive\\Tools\\EWL-Tools-Manager",
@@ -137,8 +137,7 @@
         "relativePath": "com.ewl.motion.tokens"
       },
       "icon": "film",
-      "requiresAppVersion": true,
-      "appId": "aftereffects"
+      "requiresAppVersion": false
     },
     {
       "id": "hz-motion-tokens-c4d",
