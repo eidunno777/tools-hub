@@ -89,16 +89,16 @@
       }
     },
     {
-      "id": "hzos-motion-system",
-      "name": "HzOS Motion System",
-      "description": "Motion authoring & spec-driven Dev Mode for Horizon OS. Includes Figma launcher, AE/C4D plugins, ProtoHub publishing.",
+      "id": "ewl-motion-system",
+      "name": "EWL Motion System",
+      "description": "Motion authoring & spec-driven Dev Mode. Includes Figma launcher, AE/C4D plugins, ProtoHub publishing.",
       "category": "os",
       "toolType": "bundle",
       "version": "1.0.0",
-      "author": "Eddie Livingstone",
+      "author": "EWL",
       "downloadUrl": "",
-      "localSourcePath": "HzOS-Motion-System",
-      "//-localSourcePath": "Parent prefix under toolsBasePath. VR-Art-Tools' bundle strategy appends `/dist-install-<target>` for the current machine's arch (mac-arm64 / mac-x64 / win-x64). The post-commit sync mirrors all three per-arch dirs into HzOS-Motion-System/ on Drive.",
+      "localSourcePath": "EWL-Motion-System",
+      "//-localSourcePath": "Parent prefix under toolsBasePath. EWL Motion System bundle strategy appends `/dist-install-<target>` for the current machine's arch (mac-arm64 / mac-x64 / win-x64). The post-commit sync mirrors all three per-arch dirs into EWL-Motion-System/ on Drive.",
       "installDetection": {
         "method": "file_exists",
         "absolutePath": {
@@ -292,7 +292,7 @@
     {
       "id": "hz-motion-tokens-ae",
       "name": "EWL Motion Tokens",
-      "description": "CEP panel for applying Horizon OS motion tokens (duration, easing, spring) to After Effects keyframes.",
+      "description": "CEP panel for applying EWL motion tokens (duration, easing, spring) to After Effects keyframes.",
       "category": "ae",
       "toolType": "cep_extension",
       "version": "1.0.0",
@@ -311,7 +311,7 @@
     {
       "id": "hz-motion-tokens-c4d",
       "name": "EWL Motion Tokens",
-      "description": "Cinema 4D plugin for applying Horizon OS motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
+      "description": "Cinema 4D plugin for applying EWL motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
       "category": "c4d",
       "toolType": "c4d_plugin",
       "version": "1.0.0",
