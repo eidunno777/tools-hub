@@ -290,6 +290,44 @@
       "isScriptUIPanel": true
     },
     {
+      "id": "hz-motion-tokens-ae",
+      "name": "HZ Motion Tokens",
+      "description": "CEP panel for applying Horizon OS motion tokens (duration, easing, spring) to After Effects keyframes.",
+      "category": "ae",
+      "toolType": "cep_extension",
+      "version": "1.0.0",
+      "author": "EWL",
+      "downloadUrl": "",
+      "localSourcePath": "Ae/ae-motion-plugin",
+      "folderName": "com.horizonos.motion.tokens",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "com.horizonos.motion.tokens"
+      },
+      "icon": "film",
+      "requiresAppVersion": true,
+      "appId": "aftereffects"
+    },
+    {
+      "id": "hz-motion-tokens-c4d",
+      "name": "HZ Motion Tokens",
+      "description": "Cinema 4D plugin for applying Horizon OS motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
+      "category": "c4d",
+      "toolType": "c4d_plugin",
+      "version": "1.0.0",
+      "author": "EWL",
+      "downloadUrl": "",
+      "localSourcePath": "C4D/c4d-motion-plugin",
+      "folderName": "c4d-motion-plugin",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "c4d-motion-plugin"
+      },
+      "icon": "box",
+      "requiresAppVersion": true,
+      "appId": "cinema4d"
+    },
+    {
       "//": "STARTER MANIFEST — replace every TODO field below, then delete this // line and every //- hint line.",
       "id": "TODO-tool-id-kebab-case",
       "//-id": "Globally unique across all EWL tools. Convention: kebab-case, no 'ewl-tool-' prefix. The manager's catalog.json dedupes by this.",
