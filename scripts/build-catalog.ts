@@ -44,6 +44,7 @@ function findManifests(dir: string, depth = 0, maxDepth = 5): ToolManifest[] {
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'out' || entry.name === 'dist') continue
+      if (entry.name.endsWith('-template')) continue
       manifests.push(...findManifests(join(dir, entry.name), depth + 1, maxDepth))
     }
   } catch {

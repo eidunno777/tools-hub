@@ -1,6 +1,6 @@
 {
   "catalogVersion": "1.0.0",
-  "generatedAt": "2026-05-22T14:18:39.046Z",
+  "generatedAt": "2026-05-24T18:51:01.856Z",
   "remoteCatalogUrl": "",
   "categories": [
     {
@@ -118,23 +118,42 @@
       ]
     },
     {
-      "id": "ewl-ae-project-template",
-      "name": "EWL Ae Project Template",
-      "description": "Standard AE project folder structure and starter template",
+      "id": "hz-motion-tokens-ae",
+      "name": "EWL Motion Tokens",
+      "description": "CEP panel for applying EWL motion tokens (duration, easing, spring) to After Effects keyframes.",
       "category": "ae",
-      "toolType": "ae_template",
-      "version": "4.0.0",
+      "toolType": "cep_extension",
+      "version": "1.0.0",
       "author": "EWL",
       "downloadUrl": "",
-      "localSourcePath": "Ae/EWL_Ae_Project_Template",
-      "fileName": "VR Art Project Template.jsx",
+      "localSourcePath": "Ae/ae-motion-plugin",
+      "folderName": "com.ewl.motion.tokens",
       "installDetection": {
-        "method": "file_exists",
-        "relativePath": "VR Art Project Template.jsx"
+        "method": "folder_exists",
+        "relativePath": "com.ewl.motion.tokens"
       },
-      "icon": "folder",
+      "icon": "film",
       "requiresAppVersion": true,
       "appId": "aftereffects"
+    },
+    {
+      "id": "hz-motion-tokens-c4d",
+      "name": "EWL Motion Tokens",
+      "description": "Cinema 4D plugin for applying EWL motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
+      "category": "c4d",
+      "toolType": "c4d_plugin",
+      "version": "1.0.0",
+      "author": "EWL",
+      "downloadUrl": "",
+      "localSourcePath": "C4D/c4d-motion-plugin",
+      "folderName": "c4d-motion-plugin",
+      "installDetection": {
+        "method": "folder_exists",
+        "relativePath": "c4d-motion-plugin"
+      },
+      "icon": "box",
+      "requiresAppVersion": true,
+      "appId": "cinema4d"
     },
     {
       "id": "motion-manager",
@@ -154,32 +173,6 @@
       "icon": "activity",
       "requiresAppVersion": true,
       "appId": "cinema4d"
-    },
-    {
-      "id": "ewl-project-tool",
-      "name": "EWL Project Tool",
-      "description": "Right-click context menu (folder background + Desktop) that scaffolds an EWL project folder structure.",
-      "category": "os",
-      "toolType": "os_tool",
-      "version": "1.0.0",
-      "author": "EWL",
-      "downloadUrl": "",
-      "localSourcePath": "OS/EWL_Project_Tool",
-      "installDetection": {
-        "method": "file_exists",
-        "absolutePath": {
-          "windows": "C:\\Program Files\\EWL Project Tool\\ewl.exe"
-        }
-      },
-      "icon": "folder-plus",
-      "requiresAppVersion": false,
-      "platformInstaller": {
-        "windows": {
-          "type": "exe",
-          "path": "installer/Output/EwlProjectTool-Setup.exe",
-          "requiresAdmin": false
-        }
-      }
     },
     {
       "id": "scene-nulls",
@@ -229,44 +222,6 @@
       "requiresAppVersion": true,
       "appId": "aftereffects",
       "isScriptUIPanel": true
-    },
-    {
-      "id": "hz-motion-tokens-ae",
-      "name": "EWL Motion Tokens",
-      "description": "CEP panel for applying EWL motion tokens (duration, easing, spring) to After Effects keyframes.",
-      "category": "ae",
-      "toolType": "cep_extension",
-      "version": "1.0.0",
-      "author": "EWL",
-      "downloadUrl": "",
-      "localSourcePath": "Ae/ae-motion-plugin",
-      "folderName": "com.horizonos.motion.tokens",
-      "installDetection": {
-        "method": "folder_exists",
-        "relativePath": "com.horizonos.motion.tokens"
-      },
-      "icon": "film",
-      "requiresAppVersion": true,
-      "appId": "aftereffects"
-    },
-    {
-      "id": "hz-motion-tokens-c4d",
-      "name": "EWL Motion Tokens",
-      "description": "Cinema 4D plugin for applying EWL motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
-      "category": "c4d",
-      "toolType": "c4d_plugin",
-      "version": "1.0.0",
-      "author": "EWL",
-      "downloadUrl": "",
-      "localSourcePath": "C4D/c4d-motion-plugin",
-      "folderName": "c4d-motion-plugin",
-      "installDetection": {
-        "method": "folder_exists",
-        "relativePath": "c4d-motion-plugin"
-      },
-      "icon": "box",
-      "requiresAppVersion": true,
-      "appId": "cinema4d"
     }
   ]
 }
