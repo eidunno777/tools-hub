@@ -83,6 +83,10 @@ const catalog: Catalog = {
   catalogVersion: '1.0.0',
   generatedAt: new Date().toISOString(),
   remoteCatalogUrl: '',
+  toolsBasePath: {
+    windows: 'G:\\My Drive\\Tools\\EWL-Tools-Manager',
+    mac: '~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager'
+  },
   categories: CATEGORIES,
   tools: Array.from(unique.values())
 }
