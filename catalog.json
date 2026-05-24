@@ -291,7 +291,7 @@
     },
     {
       "id": "hz-motion-tokens-ae",
-      "name": "HZ Motion Tokens",
+      "name": "EWL Motion Tokens",
       "description": "CEP panel for applying Horizon OS motion tokens (duration, easing, spring) to After Effects keyframes.",
       "category": "ae",
       "toolType": "cep_extension",
@@ -310,7 +310,7 @@
     },
     {
       "id": "hz-motion-tokens-c4d",
-      "name": "HZ Motion Tokens",
+      "name": "EWL Motion Tokens",
       "description": "Cinema 4D plugin for applying Horizon OS motion tokens (tween + spring) to C4D keyframes, with offline-first token cache.",
       "category": "c4d",
       "toolType": "c4d_plugin",
