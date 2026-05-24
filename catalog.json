@@ -90,7 +90,7 @@
     },
     {
       "id": "hzos-motion-system",
-      "name": "Motion Lab",
+      "name": "HzOS Motion System",
       "description": "Motion authoring & spec-driven Dev Mode for Horizon OS. Includes Figma launcher, AE/C4D plugins, ProtoHub publishing.",
       "category": "os",
       "toolType": "bundle",
@@ -326,31 +326,6 @@
       "icon": "box",
       "requiresAppVersion": true,
       "appId": "cinema4d"
-    },
-    {
-      "//": "STARTER MANIFEST — replace every TODO field below, then delete this // line and every //- hint line.",
-      "id": "TODO-tool-id-kebab-case",
-      "//-id": "Globally unique across all EWL tools. Convention: kebab-case, no 'ewl-tool-' prefix. The manager's catalog.json dedupes by this.",
-      "name": "TODO Tool Display Name",
-      "description": "TODO one-sentence description of what this tool does",
-      "category": "ae",
-      "//-category": "one of: ae | c4d | figma | os",
-      "toolType": "jsx_script",
-      "//-toolType": "ae: jsx_script | cep_extension | ae_plugin | ae_template  •  c4d: c4d_plugin | c4d_script  •  figma: figma_plugin  •  os: os_tool",
-      "version": "1.0.0",
-      "author": "Eddie Livingstone",
-      "downloadUrl": "",
-      "localSourcePath": "TODO/<Category>/<ToolFolder>",
-      "//-localSourcePath": "Path under G:/My Drive/Tools/EWL-Tools-Manager/ — must match the DRIVE_PATH tail in .drive-sync.config",
-      "fileName": "TODO Main File Name.jsx",
-      "installDetection": {
-        "method": "file_exists",
-        "relativePath": "TODO Main File Name.jsx"
-      },
-      "icon": "wrench",
-      "requiresAppVersion": true,
-      "appId": "aftereffects",
-      "//-appId": "aftereffects | cinema4d | figma  •  omit for os_tool"
     }
   ]
 }
