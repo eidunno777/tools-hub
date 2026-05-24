@@ -111,7 +111,9 @@ export async function installTool(
         installSource = extractZip(downloadedPath)
       }
     } else {
-      return { success: false, error: 'No download URL or local source configured' }
+      const err = 'No source files found on Drive and no download URL configured'
+      sendProgress(window, { toolId: tool.id, progress: 0, stage: 'error', message: err })
+      return { success: false, error: err }
     }
 
     // Route to install strategy
