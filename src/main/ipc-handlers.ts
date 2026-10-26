@@ -55,7 +55,7 @@ function loadCatalog(): Catalog {
   if (!scanInFlight) {
     scanInFlight = true
     queueMicrotask(() => {
-      mergeDriveScannedTools(base).finally(() => {
+      mergeDriveScannedTools(base, true).finally(() => {
         scanInFlight = false
       })
     })
@@ -72,7 +72,7 @@ let scanInFlight = false
  * swallowed — the bundled catalog is always the source of truth for
  * the initial render.
  */
-async function mergeDriveScannedTools(base: Catalog): Promise<void> {
+async function mergeDriveScannedTools(base: Catalog, notify = false): Promise<void> {
   if (!base.toolsBasePath) return
   const rawToolsDir =
     process.platform === 'win32'
@@ -108,6 +108,12 @@ async function mergeDriveScannedTools(base: Catalog): Promise<void> {
     base.tools = Array.from(toolMap.values())
     catalog = base
     console.log(`[catalog] Drive scan merged ${scannedTools.length} tool(s)`)
+    // Tell the renderer so it can show the full list without a manual Refresh.
+    if (notify) {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) w.webContents.send('catalog-updated')
+      }
+    }
   } catch (err) {
     console.warn('[catalog] Drive scan failed:', err)
   }

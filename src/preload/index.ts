@@ -9,6 +9,13 @@ const api = {
   uninstallTool: (toolId: string, appPath?: string) => ipcRenderer.invoke('uninstall-tool', toolId, appPath),
   openUrl: (url: string) => ipcRenderer.invoke('open-url', url),
   refreshCatalog: () => ipcRenderer.invoke('refresh-catalog'),
+  onCatalogUpdated: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('catalog-updated', handler)
+    return () => {
+      ipcRenderer.removeListener('catalog-updated', handler)
+    }
+  },
   onInstallProgress: (callback: (...args: unknown[]) => void) => {
     const handler = (_event: unknown, progress: unknown) => callback(progress)
     ipcRenderer.on('install-progress', handler)

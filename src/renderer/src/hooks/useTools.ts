@@ -8,8 +8,8 @@ export function useTools() {
   const [toolStates, setToolStates] = useState<ToolState[]>([])
   const [loading, setLoading] = useState(true)
 
-  const loadData = useCallback(async (forceRefresh = false) => {
-    setLoading(true)
+  const loadData = useCallback(async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true)
     try {
       // refreshCatalog clears both catalog and detectedApps caches,
       // so call it first before fetching detected apps
@@ -42,6 +42,13 @@ export function useTools() {
 
   useEffect(() => {
     loadData()
+  }, [loadData])
+
+  // Background Drive scan finished: reload quietly so new tools appear without Refresh.
+  useEffect(() => {
+    return window.api.onCatalogUpdated(() => {
+      loadData(false, true)
+    })
   }, [loadData])
 
   // Listen for install progress

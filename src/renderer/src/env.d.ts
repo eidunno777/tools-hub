@@ -9,6 +9,7 @@ interface ElectronAPI {
   uninstallTool: (toolId: string, appPath?: string) => Promise<InstallResult>
   openUrl: (url: string) => Promise<void>
   refreshCatalog: () => Promise<Catalog>
+  onCatalogUpdated: (callback: () => void) => () => void
   onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
 }
 
