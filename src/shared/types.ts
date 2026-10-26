@@ -1,4 +1,4 @@
-export type ToolCategory = 'ae' | 'c4d' | 'figma' | 'os'
+export type ToolCategory = 'ae' | 'c4d' | 'figma' | 'houdini' | 'os'
 
 export type ToolType =
   | 'jsx_script'
@@ -9,6 +9,8 @@ export type ToolType =
   | 'c4d_plugin'
   | 'c4d_script'
   | 'figma_plugin'
+  /** Houdini package: folder copied to <prefs>/packages/<id>/ + a package json. */
+  | 'houdini_package'
   | 'os_tool'
   /**
    * `bundle` — a manifest-tracked install bundle living at a flat
@@ -81,7 +83,7 @@ export interface ToolManifest {
   installDetection: InstallDetection
   icon: string
   requiresAppVersion?: boolean
-  appId?: 'aftereffects' | 'cinema4d'
+  appId?: 'aftereffects' | 'cinema4d' | 'houdini'
   files?: Array<{ source: string; destination: string }>
   platformInstaller?: PlatformInstaller
   openUrl?: string
@@ -141,6 +143,8 @@ export interface AppVersion {
 export interface DetectedApps {
   afterEffects: AppVersion[]
   cinema4d: AppVersion[]
+  /** `path` is the Houdini user pref dir (e.g. Documents/houdini21.0), the install target. */
+  houdini: AppVersion[]
   node?: { version: string } | null
 }
 

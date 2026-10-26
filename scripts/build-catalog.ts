@@ -19,6 +19,7 @@ const CATEGORIES = [
   { id: 'ae', name: 'After Effects', icon: 'film', color: '#9999FF' },
   { id: 'c4d', name: 'Cinema 4D', icon: 'box', color: '#56CCF2' },
   { id: 'figma', name: 'Figma', icon: 'pen-tool', color: '#A259FF' },
+  { id: 'houdini', name: 'Houdini', icon: 'box', color: '#FF6A00' },
   { id: 'os', name: 'OS Tools', icon: 'monitor', color: '#4ECDC4' }
 ]
 

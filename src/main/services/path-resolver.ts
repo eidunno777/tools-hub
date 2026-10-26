@@ -131,6 +131,10 @@ export function resolveInstallPath(
       if (!appPath) throw new Error('App path required for c4d_script')
       return resolveC4dUserDir(appPath, 'library', 'scripts')
 
+    case 'houdini_package':
+      if (!appPath) throw new Error('App path required for houdini_package')
+      return join(appPath, 'packages')
+
     case 'figma_plugin':
       return ''
 

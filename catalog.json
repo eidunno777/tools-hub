@@ -26,6 +26,12 @@
       "color": "#A259FF"
     },
     {
+      "id": "houdini",
+      "name": "Houdini",
+      "icon": "box",
+      "color": "#FF6A00"
+    },
+    {
       "id": "os",
       "name": "OS Tools",
       "icon": "monitor",

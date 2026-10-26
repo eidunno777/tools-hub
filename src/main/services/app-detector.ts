@@ -1,5 +1,6 @@
 import { readdirSync, existsSync } from 'fs'
 import { join } from 'path'
+import { homedir } from 'os'
 import { exec } from 'child_process'
 import type { AppVersion, DetectedApps } from '../../shared/types'
 
@@ -21,6 +22,36 @@ function scanDirectory(basePath: string, pattern: RegExp): AppVersion[] {
   } catch {
     return []
   }
+}
+
+/**
+ * Houdini installs are per-user-pref-dir (houdini21.0, houdini22.0, ...).
+ * `path` is the pref dir, which is where packages/ lives and so where
+ * tools get installed. Only dirs that already exist (Houdini has been
+ * launched at least once) are returned.
+ */
+function detectHoudini(): AppVersion[] {
+  const home = homedir()
+  const roots =
+    process.platform === 'win32'
+      ? [join(home, 'Documents')]
+      : process.platform === 'darwin'
+        ? [join(home, 'Library', 'Preferences', 'houdini')]
+        : [home]
+  const found: AppVersion[] = []
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    try {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        const m = entry.isDirectory() && entry.name.match(/^houdini(\d+\.\d+)$/i)
+        if (!m) continue
+        found.push({ name: `Houdini ${m[1]}`, year: m[1], path: join(root, entry.name) })
+      }
+    } catch {
+      // ignore unreadable roots
+    }
+  }
+  return found.sort((a, b) => parseFloat(b.year) - parseFloat(a.year))
 }
 
 export function detectApps(): DetectedApps {
@@ -49,6 +80,7 @@ export function detectApps(): DetectedApps {
   return {
     afterEffects,
     cinema4d: Array.from(uniqueC4D.values()),
+    houdini: detectHoudini(),
     // Pull from the cached value populated at startup. We deliberately
     // do NOT do a sync `execSync('node --version')` here — Electron's
     // GUI process inherits a sparse PATH, and on some macOS setups the

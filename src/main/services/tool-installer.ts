@@ -10,6 +10,7 @@ import { installCepExtension } from './install-strategies/cep-extension'
 import { installAeTemplate } from './install-strategies/ae-template'
 import { installC4dPlugin } from './install-strategies/c4d-plugin'
 import { installFigmaPlugin } from './install-strategies/figma-plugin'
+import { installHoudiniPackage } from './install-strategies/houdini-package'
 import { installOsTool } from './install-strategies/os-tool'
 import { installBundle } from './install-strategies/bundle'
 
@@ -176,6 +177,9 @@ export async function installTool(
       case 'c4d_plugin':
       case 'c4d_script':
         await installC4dPlugin(tool, installSource, installDir)
+        break
+      case 'houdini_package':
+        await installHoudiniPackage(tool, installSource, installDir)
         break
       case 'os_tool':
         sendProgress(window, {

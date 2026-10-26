@@ -4,6 +4,7 @@ import { homedir } from 'os'
 import { createHash } from 'crypto'
 import type { ToolManifest, Catalog, DetectedApps, InstallStatus } from '../../shared/types'
 import { expandPath } from './path-resolver'
+import { appVersionsFor } from '../../shared/app-versions'
 
 function computeFileHash(filePath: string): string {
   const data = readFileSync(filePath)
@@ -154,12 +155,7 @@ export function checkInstallStatus(
   }
 
   // App-specific tools — check all installed app versions
-  const appVersions =
-    tool.appId === 'aftereffects'
-      ? detectedApps.afterEffects
-      : tool.appId === 'cinema4d'
-        ? detectedApps.cinema4d
-        : []
+  const appVersions = appVersionsFor(tool, detectedApps)
 
   if (appVersions.length === 0) return 'not_installed'
 
@@ -182,6 +178,22 @@ export function checkToolInAppVersion(
   const installedPath = candidates.find((p) => existsSync(p))
   if (!installedPath) return 'not_installed'
 
+  // Houdini: installed copy carries its own tool.manifest.json; compare versions.
+  if (tool.toolType === 'houdini_package') {
+    try {
+      const installedManifest = join(appPath, 'packages', tool.folderName || tool.id, 'tool.manifest.json')
+      const installed = JSON.parse(readFileSync(installedManifest, 'utf8')) as { version?: string }
+      const sourceDir = catalog ? resolveSourcePath(tool, catalog) : null
+      const source = sourceDir
+        ? (JSON.parse(readFileSync(join(sourceDir, 'tool.manifest.json'), 'utf8')) as { version?: string })
+        : null
+      if (source?.version && installed.version !== source.version) return 'update_available'
+    } catch {
+      // fall through to installed
+    }
+    return 'installed'
+  }
+
   if (catalog) return checkForUpdate(installedPath, tool, catalog)
   return 'installed'
 }
@@ -192,12 +204,7 @@ export function checkPerVersionStatus(
   detectedApps: DetectedApps,
   catalog?: Catalog
 ): Record<string, InstallStatus> {
-  const appVersions =
-    tool.appId === 'aftereffects'
-      ? detectedApps.afterEffects
-      : tool.appId === 'cinema4d'
-        ? detectedApps.cinema4d
-        : []
+  const appVersions = appVersionsFor(tool, detectedApps)
 
   const result: Record<string, InstallStatus> = {}
   for (const v of appVersions) {
@@ -274,6 +281,9 @@ export function getDetectionPathsForVersion(tool: ToolManifest, appPath: string)
       ]
     case 'c4d_script':
       return getC4dUserScriptPaths(appPath).map((p) => join(p, relPath))
+    case 'houdini_package':
+      // appPath is the Houdini user pref dir; the package json is the marker.
+      return [join(appPath, 'packages', relPath)]
     default:
       return []
   }

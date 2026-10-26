@@ -133,6 +133,18 @@ export async function uninstallTool(
         break
       }
 
+      case 'houdini_package': {
+        if (!appPath) return { success: false, error: 'App path required' }
+        const pkgJson = join(appPath, 'packages', tool.installDetection.relativePath || `${tool.id}.json`)
+        const pkgDir = join(appPath, 'packages', tool.folderName || tool.id)
+        if (!existsSync(pkgJson) && !existsSync(pkgDir)) {
+          return { success: false, error: 'Package not found' }
+        }
+        if (existsSync(pkgJson)) await deleteWithElevation(pkgJson)
+        if (existsSync(pkgDir)) await deleteFolderWithElevation(pkgDir)
+        break
+      }
+
       case 'os_tool': {
         const rawPath = tool.installDetection.absolutePath
         const absPath = typeof rawPath === 'string'

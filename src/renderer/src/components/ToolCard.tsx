@@ -2,6 +2,7 @@ import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, Tras
 import { getIcon } from '../lib/icons'
 import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
 import { nodeSatisfies } from '../../../shared/node-version'
+import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
 
 interface ToolCardProps {
   toolState: ToolState
@@ -128,11 +129,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
 
   const appVersions: AppVersion[] =
     tool.requiresAppVersion && detectedApps
-      ? tool.appId === 'aftereffects'
-        ? detectedApps.afterEffects
-        : tool.appId === 'cinema4d'
-          ? detectedApps.cinema4d
-          : []
+      ? appVersionsFor(tool, detectedApps)
       : []
 
   const hasVersions = appVersions.length > 0
@@ -348,7 +345,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
       ) : (
         <div className="mt-2 ml-14">
           <p className="text-xs text-amber-400/60">
-            No {tool.appId === 'aftereffects' ? 'After Effects' : 'Cinema 4D'} installation found
+            No {appDisplayName(tool.appId)} installation found
           </p>
         </div>
       )}
