@@ -33,8 +33,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # --publish never: electron-builder auto-publishes on tags and needs
+      # GH_TOKEN; the release job below handles publishing instead.
       - name: Build
-        run: npm run build
+        run: npm run build -- --publish never
 
       # Collect the installer file(s) into a staging directory so the
       # download step in the release job can find them by artifact name.
