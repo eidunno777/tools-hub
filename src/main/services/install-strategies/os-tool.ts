@@ -21,14 +21,14 @@ export async function installOsTool(
     }
 
     if (installer.windows.requiresAdmin) {
-      const escaped = installerPath.replace(/'/g, "''")
+      const escaped = installerPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
       const cmd =
         installer.windows.type === 'bat'
-          ? `Start-Process cmd -WindowStyle Hidden -ArgumentList '/c ""${escaped}""' -Verb RunAs -Wait`
-          : `Start-Process powershell -WindowStyle Hidden -ArgumentList '-File ""${escaped}""' -Verb RunAs -Wait`
+          ? `cmd /c "${escaped}"`
+          : `powershell -File "${escaped}"`
 
       return new Promise((resolve, reject) => {
-        exec(`powershell -Command "${cmd}"`, { cwd: downloadedPath }, (error) => {
+        exec(cmd, { cwd: downloadedPath }, (error) => {
           if (error) reject(error)
           else resolve()
         })

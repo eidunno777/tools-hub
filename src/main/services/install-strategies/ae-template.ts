@@ -47,8 +47,7 @@ function copyWithElevation(src: string, dest: string): Promise<void> {
         return new Promise((resolve, reject) => {
           const escapedSrc = src.replace(/'/g, "''")
           const escapedDest = dest.replace(/'/g, "''")
-          const cmd = `Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command "Copy-Item -Path ''${escapedSrc}'' -Destination ''${escapedDest}'' -Force"' -Verb RunAs -Wait`
-          exec(`powershell -Command "${cmd}"`, (error) => {
+          exec(`powershell -Command "Copy-Item -Path '${escapedSrc}' -Destination '${escapedDest}' -Force"`, (error) => {
             if (error) reject(new Error(`Admin copy failed: ${error.message}`))
             else resolve()
           })

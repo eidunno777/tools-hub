@@ -1,4 +1,5 @@
 node_modules
 dist
+dist[0-9]*/
 out
 *.log

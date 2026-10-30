@@ -41,6 +41,10 @@
     "directories": {
       "output": "dist"
     },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
     "extraResources": [
       {
         "from": "catalog.json",
@@ -56,7 +60,8 @@
         "nsis"
       ],
       "icon": "logo/EWL_Tools_Manager_Logo.png",
-      "sign": null
+      "sign": null,
+      "requestedExecutionLevel": "requireAdministrator"
     },
     "mac": {
       "target": [

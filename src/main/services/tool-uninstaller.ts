@@ -41,8 +41,7 @@ function deleteWithElevation(filePath: string): Promise<void> {
       if (process.platform === 'win32') {
         return new Promise((resolve, reject) => {
           const escaped = filePath.replace(/'/g, "''")
-          const cmd = `Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command "Remove-Item -Path ''${escaped}'' -Force"' -Verb RunAs -Wait`
-          exec(`powershell -Command "${cmd}"`, (error) => {
+          exec(`powershell -Command "Remove-Item -Path '${escaped}' -Force"`, (error) => {
             if (error) reject(new Error(`Admin delete failed: ${error.message}`))
             else resolve()
           })
@@ -68,8 +67,7 @@ function deleteFolderWithElevation(dirPath: string): Promise<void> {
       if (process.platform === 'win32') {
         return new Promise((resolve, reject) => {
           const escaped = dirPath.replace(/'/g, "''")
-          const cmd = `Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command "Remove-Item -Path ''${escaped}'' -Recurse -Force"' -Verb RunAs -Wait`
-          exec(`powershell -Command "${cmd}"`, (error) => {
+          exec(`powershell -Command "Remove-Item -Path '${escaped}' -Recurse -Force"`, (error) => {
             if (error) reject(new Error(`Admin delete failed: ${error.message}`))
             else resolve()
           })
