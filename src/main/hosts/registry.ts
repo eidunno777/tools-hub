@@ -4,6 +4,9 @@ import { Cinema4DAdapter } from './cinema4d'
 import { HoudiniAdapter } from './houdini'
 import { FigmaAdapter } from './figma'
 import { OsAdapter } from './os'
+import { PhotoshopAdapter } from './photoshop'
+import { IllustratorAdapter } from './illustrator'
+import { BlenderAdapter } from './blender'
 import type { ToolType } from '../../shared/types'
 
 // ─── Adapter registry ─────────────────────────────────────────────────────────
@@ -13,6 +16,9 @@ const ADAPTERS: HostAdapter[] = [
   Cinema4DAdapter,
   HoudiniAdapter,
   FigmaAdapter,
+  PhotoshopAdapter,
+  IllustratorAdapter,
+  BlenderAdapter,
   OsAdapter,
 ]
 

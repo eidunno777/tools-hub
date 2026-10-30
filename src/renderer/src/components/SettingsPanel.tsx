@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
-import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw } from 'lucide-react'
+import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu } from 'lucide-react'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
+
+const HOST_LABELS: Record<string, string> = {
+  aftereffects: 'After Effects',
+  cinema4d: 'Cinema 4D',
+  houdini: 'Houdini',
+  photoshop: 'Photoshop',
+  illustrator: 'Illustrator',
+  blender: 'Blender',
+}
 
 interface Props {
   onClose: () => void
@@ -148,6 +157,51 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             </div>
           </section>
         </div>
+
+          {/* Host path overrides */}
+          <section>
+            <div className="flex items-center gap-2 mb-3">
+              <Cpu size={13} className="text-white/40" />
+              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
+                Host App Overrides
+              </h3>
+            </div>
+            <p className="text-[10px] text-white/30 mb-3">
+              Override the auto-detected install path for a host app.
+              Leave blank to use auto-detection.
+            </p>
+            <div className="space-y-2">
+              {Object.entries(HOST_LABELS).map(([hostId, label]) => (
+                <div key={hostId} className="flex items-center gap-2">
+                  <span className="text-xs text-white/50 w-24 shrink-0">{label}</span>
+                  <input
+                    type="text"
+                    placeholder="auto-detect"
+                    value={settings?.hostOverrides?.[hostId] ?? ''}
+                    onChange={(e) => {
+                      if (!settings) return
+                      const v = e.target.value.trim()
+                      const next = { ...settings.hostOverrides }
+                      if (v) next[hostId] = v; else delete next[hostId]
+                      persist({ ...settings, hostOverrides: next })
+                    }}
+                    className="flex-1 text-[10px] bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
+                  />
+                  <button
+                    onClick={async () => {
+                      const path = await window.api.openFolderDialog()
+                      if (!path || !settings) return
+                      await persist({ ...settings, hostOverrides: { ...settings.hostOverrides, [hostId]: path } })
+                    }}
+                    className="shrink-0 text-white/30 hover:text-white/60 transition-colors"
+                    title="Browse"
+                  >
+                    <FolderOpen size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-white/10">

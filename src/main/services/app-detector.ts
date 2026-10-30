@@ -54,19 +54,26 @@ function detectHoudini(): AppVersion[] {
 
 // ─── Public sync API ──────────────────────────────────────────────────────────
 
-export function detectApps(): DetectedApps {
+export function detectApps(overrides: Record<string, string> = {}): DetectedApps {
   const afterEffects: AppVersion[] = []
   const cinema4d: AppVersion[] = []
 
-  if (process.platform === 'win32') {
-    afterEffects.push(...scanDir('C:\\Program Files\\Adobe', /Adobe After Effects/i))
+  // Apply host overrides: if the user has manually set an AE or C4D path,
+  // use it instead of auto-detection.
+  if (overrides['aftereffects'] && existsSync(overrides['aftereffects'])) {
+    const p = overrides['aftereffects']
+    const m = p.match(/(\d{4})/)
+    afterEffects.push({ name: p.split(/[\\/]/).pop() ?? p, year: m?.[1] ?? 'Custom', path: p })
+  } else if (process.platform === 'win32') {
+    const pf = process.env['ProgramFiles'] ?? 'C:\\Program Files'
+    afterEffects.push(...scanDir(join(pf, 'Adobe'), /Adobe After Effects/i))
     const c4dSeen = new Map<string, AppVersion>()
     for (const v of [
-      ...scanDir('C:\\Program Files\\Maxon', /Cinema 4D/i),
-      ...scanDir('C:\\Program Files', /Maxon Cinema 4D/i),
+      ...scanDir(join(pf, 'Maxon'), /Cinema 4D/i),
+      ...scanDir(pf, /Maxon Cinema 4D/i),
     ]) c4dSeen.set(v.path, v)
     cinema4d.push(...Array.from(c4dSeen.values()).sort((a, b) => b.year.localeCompare(a.year)))
-  } else {
+  } else if (!overrides['aftereffects']) {
     afterEffects.push(...scanDir('/Applications', /Adobe After Effects/i))
     const c4dSeen = new Map<string, AppVersion>()
     for (const v of [
@@ -76,10 +83,24 @@ export function detectApps(): DetectedApps {
     cinema4d.push(...Array.from(c4dSeen.values()).sort((a, b) => b.year.localeCompare(a.year)))
   }
 
+  if (overrides['cinema4d'] && existsSync(overrides['cinema4d'])) {
+    const p = overrides['cinema4d']
+    const m = p.match(/(\d{4})/)
+    cinema4d.unshift({ name: p.split(/[\\/]/).pop() ?? p, year: m?.[1] ?? 'Custom', path: p })
+  }
+
+  const houdini = overrides['houdini'] && existsSync(overrides['houdini'])
+    ? (() => {
+        const p = overrides['houdini']
+        const m = p.match(/(\d+\.\d+)/)
+        return [{ name: `Houdini ${m?.[1] ?? ''}`, year: m?.[1] ?? 'Custom', path: p }]
+      })()
+    : detectHoudini()
+
   return {
     afterEffects,
     cinema4d,
-    houdini: detectHoudini(),
+    houdini,
     node: cachedNodeVersion,
   }
 }

@@ -303,7 +303,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('get-detected-apps', async () => {
     const t0 = Date.now()
-    if (!detectedApps) detectedApps = detectApps()
+    if (!detectedApps) {
+      const settings = loadSettings()
+      detectedApps = detectApps(settings.hostOverrides)
+    }
     console.log(`[ipc] get-detected-apps: ${Date.now() - t0}ms`)
     return detectedApps
   })
@@ -376,8 +379,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
     saveSettings(settings)
-    // Invalidate catalog so next get-catalog picks up new sources
+    // Invalidate catalog and detected-apps cache so changes take effect
     catalog = null
+    detectedApps = null
     return settings
   })
 
