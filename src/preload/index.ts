@@ -22,7 +22,17 @@ const api = {
     return () => {
       ipcRenderer.removeListener('install-progress', handler)
     }
-  }
+  },
+
+  // ─── App updates ───────────────────────────────────────────────────────────
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke('get-app-version'),
+  checkAppUpdate: (): Promise<{ version: string; downloadUrl: string; releaseUrl: string } | null> =>
+    ipcRenderer.invoke('check-app-update'),
+  installAppUpdate: (
+    downloadUrl: string,
+    version: string
+  ): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke('install-app-update', downloadUrl, version)
 }
 
 if (process.contextIsolated) {

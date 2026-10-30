@@ -41,6 +41,21 @@ function resolveLocalSource(tool: ToolManifest, catalog: Catalog): string | null
   return existsSync(fullPath) ? fullPath : null
 }
 
+function parseSemver(v: string): [number, number, number] {
+  const m = v.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/)
+  if (!m) return [0, 0, 0]
+  return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)]
+}
+
+function meetsMinVersion(current: string, required: string): boolean {
+  if (!current || !required) return true
+  const [cMaj, cMin, cPat] = parseSemver(current)
+  const [rMaj, rMin, rPat] = parseSemver(required)
+  if (cMaj !== rMaj) return cMaj > rMaj
+  if (cMin !== rMin) return cMin > rMin
+  return cPat >= rPat
+}
+
 export async function installTool(
   tool: ToolManifest,
   appPath: string | undefined,
@@ -48,6 +63,17 @@ export async function installTool(
   catalog?: Catalog
 ): Promise<InstallResult> {
   try {
+    // Enforce minManagerVersion before touching the filesystem
+    if (tool.minManagerVersion) {
+      const { app } = await import('electron')
+      if (!meetsMinVersion(app.getVersion(), tool.minManagerVersion)) {
+        return {
+          success: false,
+          error: `This tool requires Tools Manager v${tool.minManagerVersion} or later. Please update the app first.`
+        }
+      }
+    }
+
     // Figma plugins just open a URL
     if (tool.toolType === 'figma_plugin') {
       await installFigmaPlugin(tool)

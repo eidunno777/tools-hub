@@ -7,6 +7,7 @@ interface CategorySectionProps {
   category: CategoryInfo
   tools: ToolState[]
   detectedApps: DetectedApps | null
+  appVersion: string
   onInstall: (toolId: string, appPath?: string) => void
   onUninstall: (toolId: string, appPath?: string) => void
 }
@@ -15,6 +16,7 @@ export function CategorySection({
   category,
   tools,
   detectedApps,
+  appVersion,
   onInstall,
   onUninstall
 }: CategorySectionProps) {
@@ -46,6 +48,7 @@ export function CategorySection({
               toolState={toolState}
               detectedApps={detectedApps}
               categoryColor={category.color}
+              appVersion={appVersion}
               onInstall={onInstall}
               onUninstall={onUninstall}
             />

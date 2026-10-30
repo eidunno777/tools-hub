@@ -1,4 +1,8 @@
-export type ToolCategory = 'ae' | 'c4d' | 'figma' | 'houdini' | 'os'
+/**
+ * Known built-in categories. Drive's categories.json can introduce additional
+ * string values — the app auto-creates neutral entries for any unknown id.
+ */
+export type ToolCategory = 'ae' | 'c4d' | 'figma' | 'houdini' | 'os' | (string & {})
 
 export type ToolType =
   | 'jsx_script'
@@ -91,6 +95,11 @@ export interface ToolManifest {
   isScriptUIPanel?: boolean
   /** Relative path within the shared tools directory (G: drive) */
   localSourcePath?: string
+  /**
+   * Minimum Tools Manager semver required to install this tool. If the running
+   * app version is lower, the card shows an upgrade prompt instead of Install.
+   */
+  minManagerVersion?: string
 
   // ─── bundle-only fields ───────────────────────────────────────────
   /** Flat directory the bundle is copied into. */

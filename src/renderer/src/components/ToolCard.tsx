@@ -1,4 +1,4 @@
-import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, ArrowUpCircle } from 'lucide-react'
 import { getIcon } from '../lib/icons'
 import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
 import { nodeSatisfies } from '../../../shared/node-version'
@@ -8,8 +8,24 @@ interface ToolCardProps {
   toolState: ToolState
   detectedApps: DetectedApps | null
   categoryColor: string
+  appVersion: string
   onInstall: (toolId: string, appPath?: string) => void
   onUninstall: (toolId: string, appPath?: string) => void
+}
+
+function parseSemver(v: string): [number, number, number] {
+  const m = v.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/)
+  if (!m) return [0, 0, 0]
+  return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)]
+}
+
+function meetsMinVersion(current: string, required: string): boolean {
+  if (!current || !required) return true
+  const [cMaj, cMin, cPat] = parseSemver(current)
+  const [rMaj, rMin, rPat] = parseSemver(required)
+  if (cMaj !== rMaj) return cMaj > rMaj
+  if (cMin !== rMin) return cMin > rMin
+  return cPat >= rPat
 }
 
 function ProgressBar({ progress }: { progress?: number }) {
@@ -124,8 +140,11 @@ function VersionPill({
   )
 }
 
-export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, onUninstall }: ToolCardProps) {
+export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, onInstall, onUninstall }: ToolCardProps) {
   const { tool, installStatus, installProgress, installMessage } = toolState
+
+  // minManagerVersion guard — show an upgrade CTA instead of Install
+  const managerTooOld = !!tool.minManagerVersion && !meetsMinVersion(appVersion, tool.minManagerVersion)
 
   const appVersions: AppVersion[] =
     tool.requiresAppVersion && detectedApps
@@ -235,6 +254,16 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
               <AlertCircle size={10} />
               <span>Retry</span>
             </button>
+          ) : managerTooOld ? (
+            <button
+              onClick={() => window.api.openUrl('https://github.com/eidunno777/ewl-tools-releases/releases/latest')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
+              title={`Requires Tools Manager v${tool.minManagerVersion}`}
+            >
+              <ArrowUpCircle size={10} />
+              <span>Update Tools Manager to install</span>
+              <ExternalLink size={10} />
+            </button>
           ) : isExternal ? (
             <button
               onClick={() => handleInstall()}
@@ -341,6 +370,18 @@ export function ToolCard({ toolState, detectedApps, categoryColor, onInstall, on
               </button>
             </div>
           )}
+        </div>
+      ) : managerTooOld ? (
+        <div className="mt-2 ml-14">
+          <button
+            onClick={() => window.api.openUrl('https://github.com/eidunno777/ewl-tools-releases/releases/latest')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
+            title={`Requires Tools Manager v${tool.minManagerVersion}`}
+          >
+            <ArrowUpCircle size={10} />
+            <span>Update Tools Manager to install</span>
+            <ExternalLink size={10} />
+          </button>
         </div>
       ) : (
         <div className="mt-2 ml-14">

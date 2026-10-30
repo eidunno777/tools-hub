@@ -14,13 +14,14 @@ import type { ToolManifest } from '../../shared/types'
 //                        up on the mirror.
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '_archive', '_ai-context'])
 const SKIP_DIR_PREFIXES = ['dist-install']
+const MAX_SCAN_DEPTH = 2
 
 // Tool manifests live at `<toolsBase>/<ToolName>/tool.manifest.json` —
 // depth 1. Capping the scan at depth 2 (one level of recursion beyond
 // the root) keeps Drive-streamed scans fast without missing any
 // real-world layout. Pre-Phase-2 this was 5, which caused VR-Art-Tools
 // to hang on "Loading tools…" for minutes against on-demand Drive.
-export function scanForManifests(dir: string, depth = 0, maxDepth = 2): ToolManifest[] {
+export function scanForManifests(dir: string, depth = 0, maxDepth = MAX_SCAN_DEPTH): ToolManifest[] {
   const manifests: ToolManifest[] = []
   if (!existsSync(dir) || depth > maxDepth) return manifests
 

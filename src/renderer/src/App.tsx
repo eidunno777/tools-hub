@@ -1,10 +1,17 @@
+import { useState, useEffect } from 'react'
 import { Toaster } from 'sonner'
 import { AppHeader } from './components/AppHeader'
 import { CategorySection } from './components/CategorySection'
+import { UpdateBanner } from './components/UpdateBanner'
 import { useTools } from './hooks/useTools'
 
 export default function App() {
   const { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool } = useTools()
+  const [appVersion, setAppVersion] = useState<string>('')
+
+  useEffect(() => {
+    window.api.getAppVersion().then(setAppVersion).catch(() => {})
+  }, [])
 
   if (loading) {
     return (
@@ -18,6 +25,7 @@ export default function App() {
 
   return (
     <div className="h-screen flex flex-col text-white" style={{ background: '#000000' }}>
+      <UpdateBanner />
       <AppHeader onRefresh={refresh} />
       <div className="flex-1 overflow-y-auto px-4 pb-6">
         {categories.map((category) => {
@@ -29,6 +37,7 @@ export default function App() {
               category={category}
               tools={categoryTools}
               detectedApps={detectedApps}
+              appVersion={appVersion}
               onInstall={installTool}
               onUninstall={uninstallTool}
             />
@@ -37,10 +46,14 @@ export default function App() {
         {categories.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-white/30">
             <p className="text-sm">No tools in catalog</p>
-            <p className="text-xs mt-1">Run npm run build-catalog to generate</p>
           </div>
         )}
       </div>
+      {appVersion && (
+        <div className="px-4 py-1.5 text-right text-white/20 text-[10px] border-t border-white/[0.04]">
+          v{appVersion}
+        </div>
+      )}
       <Toaster position="bottom-right" theme="dark" />
     </div>
   )
