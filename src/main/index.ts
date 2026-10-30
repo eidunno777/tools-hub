@@ -14,7 +14,7 @@ function createWindow(): BrowserWindow {
     height: 900,
     minWidth: 500,
     minHeight: 600,
-    title: 'EWL Tools Manager',
+    title: `EWL Tools Manager v${app.getVersion()}`,
     show: !app.isPackaged ? true : false,
     autoHideMenuBar: true,
     titleBarStyle: 'hiddenInset',
@@ -24,6 +24,9 @@ function createWindow(): BrowserWindow {
       sandbox: false
     }
   })
+
+  // Keep the versioned title; otherwise index.html's <title> overwrites it on load.
+  mainWindow.on('page-title-updated', (e) => e.preventDefault())
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
