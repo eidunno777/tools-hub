@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 const api = {
+  // Synchronous value – avoids the renderer needing access to Node's process object.
+  platform: process.platform as string,
+
   getCatalog: () => ipcRenderer.invoke('get-catalog'),
   getDetectedApps: () => ipcRenderer.invoke('get-detected-apps'),
   checkInstallStatus: (toolId: string) => ipcRenderer.invoke('check-install-status', toolId),
@@ -38,5 +41,5 @@ const api = {
 if (process.contextIsolated) {
   contextBridge.exposeInMainWorld('api', api)
 } else {
-  ;(window as Record<string, unknown>).api = api
+  ;(window as unknown as Record<string, unknown>).api = api
 }

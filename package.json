@@ -7,11 +7,11 @@
     "dev": "electron-vite dev",
     "build": "node scripts/generate-icon.mjs && electron-vite build && electron-builder",
     "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "build-catalog": "tsx scripts/build-catalog.ts",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
-    "@radix-ui/react-collapsible": "^1.1.0",
     "adm-zip": "^0.5.16",
     "clsx": "^2.1.1",
     "lucide-react": "^0.460.0",

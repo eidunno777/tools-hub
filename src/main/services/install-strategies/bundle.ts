@@ -21,6 +21,7 @@ import type {
 } from '../../../shared/types'
 import { nodeSatisfies as nodeRangeSatisfied } from '../../../shared/node-version'
 import { expandPath } from '../path-resolver'
+import { getCachedNodeVersion } from '../app-detector'
 
 /**
  * bundle.ts — install strategy for `toolType: "bundle"`.
@@ -129,12 +130,21 @@ function resolveBundleSource(
 }
 
 /**
- * Compare current Node major against `requires.node` ('>=20.0.0'
- * style). Thin wrapper around the shared helper used by the renderer
- * gating CTA — keeps both code paths in lockstep.
+ * Compare the user's SYSTEM Node version against `requires.node`
+ * ('>=20.0.0' style). This intentionally uses the version detected
+ * by detectNodeVersionAsync() — which runs the real `node` binary —
+ * not process.versions.node, which is Electron's built-in Node and
+ * may differ from the user's system installation.
  */
 function nodeSatisfies(range: string): boolean {
-  return nodeRangeSatisfied(process.versions.node, range)
+  const systemNode = getCachedNodeVersion()
+  if (!systemNode) {
+    // Detection hasn't finished yet (or Node isn't installed).
+    // Fail open so the install proceeds; the post-install script will
+    // surface the error if Node truly isn't available.
+    return true
+  }
+  return nodeRangeSatisfied(systemNode.version, range)
 }
 
 /**

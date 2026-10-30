@@ -61,7 +61,7 @@ export function UpdateBanner() {
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 transition-colors cursor-pointer shrink-0"
           >
             <Download size={11} />
-            {process.platform === 'darwin' ? 'Download' : 'Install'}
+            {window.api.platform === 'darwin' ? 'Download' : 'Install'}
           </button>
           <button
             onClick={handleOpenRelease}
@@ -83,14 +83,14 @@ export function UpdateBanner() {
         <>
           <Loader2 size={13} className="animate-spin text-blue-400 shrink-0" />
           <span className="text-blue-300">
-            {process.platform === 'darwin'
+            {window.api.platform === 'darwin'
               ? `Downloading v${update!.version}…`
               : `Downloading v${update!.version} — installer will open…`}
           </span>
         </>
       )}
 
-      {phase === 'done' && process.platform === 'darwin' && (
+      {phase === 'done' && window.api.platform === 'darwin' && (
         <>
           <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
           <span className="text-emerald-300">

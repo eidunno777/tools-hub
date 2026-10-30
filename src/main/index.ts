@@ -52,7 +52,14 @@ function createWindow(): BrowserWindow {
   }
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    try {
+      // Only allow https: links to open externally; drop everything else.
+      if (new URL(details.url).protocol === 'https:') {
+        shell.openExternal(details.url)
+      }
+    } catch {
+      // Malformed URL — ignore
+    }
     return { action: 'deny' }
   })
 

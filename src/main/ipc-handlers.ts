@@ -95,6 +95,20 @@ function getBundledBase(): Catalog {
   return _bundledBase
 }
 
+// ─── URL safety ───────────────────────────────────────────────────────────────
+
+/**
+ * Only allow https: URLs to be opened externally or used as download
+ * sources. This prevents file:, shell:, and custom-protocol abuse.
+ */
+function isSafeUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 // ─── Catalog loading ──────────────────────────────────────────────────────────
 
 function loadCatalog(): Catalog {
@@ -150,15 +164,9 @@ async function runDriveScan(notify = false): Promise<void> {
   try {
     const t0 = Date.now()
 
-    const scan = new Promise<ToolManifest[]>((resolve) => {
-      setImmediate(() => {
-        try {
-          resolve(scanForManifests(toolsDir))
-        } catch {
-          resolve([])
-        }
-      })
-    })
+    // scanForManifests is now async (uses fs/promises), so the timeout race
+    // can actually fire if the Drive is slow or unresponsive.
+    const scan = scanForManifests(toolsDir)
     const timeout = new Promise<null>((resolve) =>
       setTimeout(() => resolve(null), SCAN_TIMEOUT_MS)
     )
@@ -276,15 +284,28 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('open-url', async (_, url: string) => {
+    if (!isSafeUrl(url)) {
+      console.warn('[ipc] open-url rejected non-https URL:', url)
+      return
+    }
     await shell.openExternal(url)
   })
 
   ipcMain.handle('refresh-catalog', async () => {
+    // Reset state so the next get-catalog call re-reads from cache/bundled.
     catalog = null
     detectedApps = null
-    loadCatalog() // re-initialise from cache / bundled
-    // Wait for a fresh Drive scan before returning
-    await runDriveScan(false)
+    // Re-populate from cache so the UI isn't blank while the scan runs.
+    loadCatalog()
+    // Wait for a fresh Drive scan (notify=true so the renderer updates).
+    // Do NOT also call triggerBackgroundScan() here — loadCatalog() already
+    // queued one via triggerBackgroundScan(). Cancel that and await directly.
+    scanInFlight = true
+    try {
+      await runDriveScan(true)
+    } finally {
+      scanInFlight = false
+    }
     return catalog
   })
 
@@ -297,6 +318,9 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('install-app-update', async (_, downloadUrl: string, version: string) => {
+    if (!isSafeUrl(downloadUrl)) {
+      return { success: false, error: 'Update URL must use https' }
+    }
     return downloadAndInstallUpdate(downloadUrl, version)
   })
 

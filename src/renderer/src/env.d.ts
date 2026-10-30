@@ -1,6 +1,9 @@
 import type { Catalog, DetectedApps, InstallResult, InstallProgress } from '../../shared/types'
 
-interface ElectronAPI {
+export interface ElectronAPI {
+  /** The host OS platform, e.g. 'win32' | 'darwin' | 'linux'. Set from the preload. */
+  platform: string
+
   getCatalog: () => Promise<Catalog>
   getDetectedApps: () => Promise<DetectedApps>
   checkInstallStatus: (toolId: string) => Promise<string>
@@ -11,6 +14,14 @@ interface ElectronAPI {
   refreshCatalog: () => Promise<Catalog>
   onCatalogUpdated: (callback: () => void) => () => void
   onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
+
+  // ─── App updates ─────────────────────────────────────────────────────────
+  getAppVersion: () => Promise<string>
+  checkAppUpdate: () => Promise<{ version: string; downloadUrl: string; releaseUrl: string } | null>
+  installAppUpdate: (
+    downloadUrl: string,
+    version: string
+  ) => Promise<{ success: boolean; error?: string }>
 }
 
 declare global {
@@ -18,5 +29,3 @@ declare global {
     api: ElectronAPI
   }
 }
-
-export {}

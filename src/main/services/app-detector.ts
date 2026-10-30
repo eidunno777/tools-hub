@@ -105,10 +105,13 @@ export function detectNodeVersionAsync(): Promise<{ version: string } | null> {
     // Use a login-style shell so it picks up the user's PATH
     // (Homebrew / nvm / volta etc.) the same way Terminal does.
     // Hard 1.5s timeout so a hung lookup never blocks detection.
+    // On macOS use a login-style bash so it picks up Homebrew/nvm/volta PATH.
+    // On Windows /bin/bash doesn't exist; pass undefined so exec uses cmd.exe.
+    const shellOpt: string | undefined = process.platform === 'win32' ? undefined : '/bin/bash'
     const child = exec(
       'node --version',
-      { timeout: 1500, shell: '/bin/bash' },
-      (err, stdout) => {
+      { timeout: 1500, shell: shellOpt },
+      (err: Error | null, stdout: string) => {
         if (err || !stdout) {
           resolve(null)
           return
@@ -124,6 +127,11 @@ export function detectNodeVersionAsync(): Promise<{ version: string } | null> {
     // but it's still worth killing the child explicitly.
     child.on('error', () => resolve(null))
   })
+}
+
+/** Return the cached system Node version (null until the probe finishes). */
+export function getCachedNodeVersion(): { version: string } | null {
+  return cachedNodeVersion
 }
 
 // Kick off detection eagerly so by the time the renderer asks for
