@@ -3,6 +3,9 @@ import { getIcon } from '../lib/icons'
 import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
 import { nodeSatisfies } from '../../../shared/node-version'
 import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
+import { HubConfig } from '../../../shared/hub.config'
+
+const RELEASES_URL = `https://github.com/${HubConfig.releasesRepo}/releases/latest`
 
 interface ToolCardProps {
   toolState: ToolState
@@ -204,7 +207,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
         <div className="mt-3 ml-14">
           {showNodeCta ? (
             <a
-              href="https://nodejs.org/en/download/"
+              href="https://nodejs.org/en/download"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
@@ -256,7 +259,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             </button>
           ) : managerTooOld ? (
             <button
-              onClick={() => window.api.openUrl('https://github.com/eidunno777/ewl-tools-releases/releases/latest')}
+              onClick={() => window.api.openUrl(RELEASES_URL)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
               title={`Requires Tools Manager v${tool.minManagerVersion}`}
             >
@@ -374,7 +377,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
       ) : managerTooOld ? (
         <div className="mt-2 ml-14">
           <button
-            onClick={() => window.api.openUrl('https://github.com/eidunno777/ewl-tools-releases/releases/latest')}
+            onClick={() => window.api.openUrl(RELEASES_URL)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
             title={`Requires Tools Manager v${tool.minManagerVersion}`}
           >

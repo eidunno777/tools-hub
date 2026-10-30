@@ -2,10 +2,6 @@
   "catalogVersion": "1.0.0",
   "generatedAt": "2026-10-30T00:00:00.000Z",
   "remoteCatalogUrl": "",
-  "toolsBasePath": {
-    "windows": "G:\\My Drive\\Tools\\EWL-Tools-Manager",
-    "mac": "~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager"
-  },
   "categories": [
     { "id": "ae",      "name": "After Effects", "icon": "film",      "color": "#9999FF" },
     { "id": "c4d",     "name": "Cinema 4D",     "icon": "box",       "color": "#56CCF2" },

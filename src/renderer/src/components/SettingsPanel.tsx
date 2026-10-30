@@ -1,0 +1,166 @@
+import { useState, useEffect, useCallback } from 'react'
+import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw } from 'lucide-react'
+import type { HubSettings, ToolSource } from '../../../shared/settings-types'
+
+interface Props {
+  onClose: () => void
+  onSourcesChanged: () => void
+}
+
+function slugify(path: string): string {
+  return path.replace(/[^a-zA-Z0-9]/g, '-').replace(/-+/g, '-').toLowerCase().slice(-40)
+}
+
+export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
+  const [settings, setSettings] = useState<HubSettings | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const reload = useCallback(() => {
+    window.api.getSettings().then(setSettings)
+  }, [])
+
+  useEffect(() => {
+    reload()
+  }, [reload])
+
+  const persist = useCallback(async (updated: HubSettings) => {
+    setSaving(true)
+    try {
+      const saved = await window.api.setSettings(updated)
+      setSettings(saved)
+      onSourcesChanged()
+    } finally {
+      setSaving(false)
+    }
+  }, [onSourcesChanged])
+
+  const addFolder = useCallback(async () => {
+    const path = await window.api.openFolderDialog()
+    if (!path || !settings) return
+    const existing = settings.sources.find((s) => s.path === path)
+    if (existing) return
+    const folderName = path.split(/[\\/]/).pop() ?? path
+    const newSource: ToolSource = {
+      id: slugify(path),
+      type: 'folder',
+      path,
+      label: folderName,
+      enabled: true,
+    }
+    await persist({ ...settings, sources: [...settings.sources, newSource] })
+  }, [settings, persist])
+
+  const removeSource = useCallback(async (id: string) => {
+    if (!settings) return
+    await persist({ ...settings, sources: settings.sources.filter((s) => s.id !== id) })
+  }, [settings, persist])
+
+  const toggleSource = useCallback(async (id: string) => {
+    if (!settings) return
+    await persist({
+      ...settings,
+      sources: settings.sources.map((s) => s.id === id ? { ...s, enabled: !s.enabled } : s),
+    })
+  }, [settings, persist])
+
+  return (
+    <div className="fixed inset-0 z-50 flex" onClick={onClose}>
+      {/* Backdrop */}
+      <div className="flex-1 bg-black/40" />
+
+      {/* Panel */}
+      <div
+        className="w-80 h-full flex flex-col bg-[#111] border-l border-white/10 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <h2 className="text-sm font-semibold text-white">Settings</h2>
+          <button
+            onClick={onClose}
+            className="text-white/40 hover:text-white/80 transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+          {/* Tool Sources */}
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
+                Tool Sources
+              </h3>
+              <button
+                onClick={addFolder}
+                className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                <Plus size={12} />
+                Add Folder
+              </button>
+            </div>
+
+            {settings === null && (
+              <p className="text-xs text-white/30">Loading…</p>
+            )}
+
+            {settings !== null && settings.sources.length === 0 && (
+              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
+                <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
+                <p className="text-xs text-white/30">No sources configured.</p>
+                <p className="text-xs text-white/20 mt-0.5">Add a folder to get started.</p>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {settings?.sources.map((source) => (
+                <div
+                  key={source.id}
+                  className="flex items-start gap-2 rounded-lg bg-white/[0.04] border border-white/[0.06] p-3"
+                >
+                  <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium text-white truncate">
+                      {source.label || source.path.split(/[\\/]/).pop()}
+                    </p>
+                    <p className="text-[10px] text-white/30 truncate mt-0.5" title={source.path}>
+                      {source.path}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => toggleSource(source.id)}
+                      className={`transition-colors ${source.enabled ? 'text-blue-400 hover:text-blue-300' : 'text-white/20 hover:text-white/40'}`}
+                      title={source.enabled ? 'Disable' : 'Enable'}
+                    >
+                      {source.enabled ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
+                    </button>
+                    <button
+                      onClick={() => removeSource(source.id)}
+                      className="text-white/20 hover:text-red-400 transition-colors"
+                      title="Remove"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-white/10">
+          <button
+            onClick={() => { onSourcesChanged(); onClose() }}
+            disabled={saving}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-white/[0.06] hover:bg-white/10 text-xs text-white/70 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={12} />
+            Rescan &amp; Close
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

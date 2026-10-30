@@ -2,6 +2,7 @@ import { mkdirSync, copyFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { join, basename } from 'path'
 import { app, BrowserWindow } from 'electron'
 import AdmZip from 'adm-zip'
+import { HubConfig } from '../../shared/hub.config'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
 import { resolveInstallPath, expandPath } from './path-resolver'
@@ -20,7 +21,7 @@ function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
 
 function extractZip(zipPath: string): string {
   const zip = new AdmZip(zipPath)
-  const extractDir = join(app.getPath('temp'), 'ewl-tools', 'extracted-' + Date.now())
+  const extractDir = join(app.getPath('temp'), HubConfig.tempFolderName, 'extracted-' + Date.now())
   mkdirSync(extractDir, { recursive: true })
   zip.extractAllTo(extractDir, true)
   return extractDir

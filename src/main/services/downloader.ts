@@ -3,6 +3,7 @@ import { join } from 'path'
 import { app } from 'electron'
 import https from 'https'
 import http from 'http'
+import { HubConfig } from '../../shared/hub.config'
 
 export interface DownloadProgress {
   received: number
@@ -16,7 +17,7 @@ export function downloadFromGoogleDrive(
   onProgress?: (progress: DownloadProgress) => void
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const tempDir = join(app.getPath('temp'), 'ewl-tools')
+    const tempDir = join(app.getPath('temp'), HubConfig.tempFolderName)
     mkdirSync(tempDir, { recursive: true })
     const destPath = join(tempDir, fileName)
 

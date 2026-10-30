@@ -22,6 +22,7 @@ import type {
 import { nodeSatisfies as nodeRangeSatisfied } from '../../../shared/node-version'
 import { expandPath } from '../path-resolver'
 import { getCachedNodeVersion } from '../app-detector'
+import { HubConfig } from '../../../shared/hub.config'
 
 /**
  * bundle.ts — install strategy for `toolType: "bundle"`.
@@ -298,7 +299,7 @@ function writeChannelFile(installRoot: string, tool: ToolManifest): void {
   // the install poll Drive itself; this stops in-app UpdateBanner from also
   // popping when EWL Tools Manager's tool card would already show "Update".
   const payload = {
-    channel: 'ewl-tools',
+    channel: HubConfig.installChannelName,
     installedAt: new Date().toISOString(),
     toolId: tool.id,
     toolVersion: tool.version,
@@ -333,13 +334,13 @@ function runPostScript(
     if (process.platform === 'win32') {
       execSync(`"${abs}"`, {
         cwd: installRoot,
-        env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+        env: { ...process.env, [`${HubConfig.installerEnvVarPrefix}_QUIET`]: '1' },
         stdio: ['ignore', 'inherit', 'inherit'],
       })
     } else {
       execSync(`bash "${abs}"`, {
         cwd: installRoot,
-        env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+        env: { ...process.env, [`${HubConfig.installerEnvVarPrefix}_QUIET`]: '1' },
         stdio: ['ignore', 'inherit', 'inherit'],
       })
     }

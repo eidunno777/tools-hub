@@ -16,10 +16,9 @@ import { tmpdir } from 'os'
 import { spawn } from 'child_process'
 import https from 'https'
 import http from 'http'
+import { HubConfig } from '../../shared/hub.config'
 
-const RELEASES_OWNER = 'eidunno777'
-const RELEASES_REPO = 'ewl-tools-releases'
-const API_URL = `https://api.github.com/repos/${RELEASES_OWNER}/${RELEASES_REPO}/releases/latest`
+const API_URL = `https://api.github.com/repos/${HubConfig.releasesRepo}/releases/latest`
 const CHECK_TIMEOUT_MS = 10_000
 
 // ─── Public types ─────────────────────────────────────────────────────────────
@@ -55,7 +54,7 @@ function getJson(url: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
-      { headers: { 'User-Agent': `ewl-tools/${app.getVersion()}` } },
+      { headers: { 'User-Agent': `${HubConfig.tempFolderName}/${app.getVersion()}` } },
       (res) => {
         if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
           getJson(res.headers.location).then(resolve).catch(reject)
@@ -86,7 +85,7 @@ function downloadFile(url: string, destPath: string): Promise<void> {
       const protocol = location.startsWith('https') ? https : http
       const file = createWriteStream(destPath)
       protocol
-        .get(location, { headers: { 'User-Agent': `ewl-tools/${app.getVersion()}` } }, (res) => {
+        .get(location, { headers: { 'User-Agent': `${HubConfig.tempFolderName}/${app.getVersion()}` } }, (res) => {
           if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
             file.close()
             follow(res.headers.location)
@@ -152,9 +151,9 @@ export async function downloadAndInstallUpdate(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const ext = process.platform === 'win32' ? '.exe' : '.dmg'
-    const tmpDir = join(tmpdir(), 'ewl-tools-update')
+    const tmpDir = join(tmpdir(), `${HubConfig.tempFolderName}-update`)
     mkdirSync(tmpDir, { recursive: true })
-    const destPath = join(tmpDir, `EWL-Tools-Manager-${version}${ext}`)
+    const destPath = join(tmpDir, `${HubConfig.productName.replace(/\s+/g, '-')}-${version}${ext}`)
 
     console.log(`[updater] Downloading ${downloadUrl} → ${destPath}`)
     await downloadFile(downloadUrl, destPath)

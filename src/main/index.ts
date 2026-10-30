@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { registerIpcHandlers } from './ipc-handlers'
+import { HubConfig } from '../shared/hub.config'
 
 function getIconPath(): string {
   return app.isPackaged
@@ -14,7 +15,7 @@ function createWindow(): BrowserWindow {
     height: 900,
     minWidth: 500,
     minHeight: 600,
-    title: `EWL Tools Manager v${app.getVersion()}`,
+    title: `${HubConfig.productName} v${app.getVersion()}`,
     show: !app.isPackaged ? true : false,
     autoHideMenuBar: true,
     titleBarStyle: 'hiddenInset',
@@ -73,7 +74,7 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.ewl.tools')
+  app.setAppUserModelId(HubConfig.appId)
 
   registerIpcHandlers()
   createWindow()

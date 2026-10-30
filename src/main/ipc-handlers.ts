@@ -1,6 +1,6 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
 import { scanForManifests } from './services/catalog-scanner'
 import { installTool } from './services/tool-installer'
@@ -8,7 +8,11 @@ import { checkInstallStatus, checkPerVersionStatus } from './services/install-de
 import { detectApps } from './services/app-detector'
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
+import { loadSettings, saveSettings } from './services/settings-store'
+import { expandPath as resolveGlob } from './services/path-resolver'
+import { HubConfig } from '../shared/hub.config'
 import type { Catalog, ToolManifest, CategoryInfo, DetectedApps } from '../shared/types'
+import type { HubSettings, ToolSource } from '../shared/settings-types'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -79,10 +83,6 @@ function getBundledBase(): Catalog {
     catalogVersion: '1.0.0',
     generatedAt: new Date().toISOString(),
     remoteCatalogUrl: '',
-    toolsBasePath: {
-      windows: 'G:\\My Drive\\Tools\\EWL-Tools-Manager',
-      mac: '~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager'
-    },
     categories: [
       { id: 'ae', name: 'After Effects', icon: 'film', color: '#9999FF' },
       { id: 'c4d', name: 'Cinema 4D', icon: 'box', color: '#56CCF2' },
@@ -97,16 +97,73 @@ function getBundledBase(): Catalog {
 
 // ─── URL safety ───────────────────────────────────────────────────────────────
 
-/**
- * Only allow https: URLs to be opened externally or used as download
- * sources. This prevents file:, shell:, and custom-protocol abuse.
- */
 function isSafeUrl(url: string): boolean {
   try {
     return new URL(url).protocol === 'https:'
   } catch {
     return false
   }
+}
+
+// ─── Source resolution ────────────────────────────────────────────────────────
+
+/**
+ * Resolve the active scan paths.
+ *
+ * Priority:
+ *   1. Enabled sources from settings.json
+ *   2. Legacy fallback: toolsBasePath from catalog.json (for users who haven't
+ *      run onboarding yet). This keeps the app working after an update.
+ */
+function resolveSourcePaths(): string[] {
+  const settings = loadSettings()
+  const active = settings.sources.filter((s) => s.enabled && s.type === 'folder')
+
+  if (active.length > 0) {
+    return active.map((s) => s.path).filter((p) => existsSync(p))
+  }
+
+  // Legacy fallback: use catalog.json's toolsBasePath
+  const base = getBundledBase()
+  const rawPath =
+    process.platform === 'win32'
+      ? base.toolsBasePath?.windows ?? HubConfig.defaultSourcePaths.windows
+      : base.toolsBasePath?.mac ?? HubConfig.defaultSourcePaths.mac
+
+  const resolved = expandPath(rawPath)
+  return resolved && existsSync(resolved) ? [resolved] : []
+}
+
+/**
+ * Auto-detect candidate source paths for first-run onboarding.
+ * Returns an array of absolute paths that exist on this machine.
+ */
+export function detectDefaultSources(): ToolSource[] {
+  const candidates: ToolSource[] = []
+
+  const defaultPaths =
+    process.platform === 'win32'
+      ? [HubConfig.defaultSourcePaths.windows]
+      : [HubConfig.defaultSourcePaths.mac]
+
+  for (const raw of defaultPaths) {
+    const resolved = resolveGlob(raw)
+    if (resolved && existsSync(resolved)) {
+      candidates.push({
+        id: slugify(resolved),
+        type: 'folder',
+        path: resolved,
+        label: basename(resolved),
+        enabled: true,
+      })
+    }
+  }
+
+  return candidates
+}
+
+function slugify(path: string): string {
+  return path.replace(/[^a-zA-Z0-9]/g, '-').replace(/-+/g, '-').toLowerCase().slice(-40)
 }
 
 // ─── Catalog loading ──────────────────────────────────────────────────────────
@@ -118,7 +175,6 @@ function loadCatalog(): Catalog {
   const cache = loadCache()
 
   if (cache && cache.tools.length > 0) {
-    // Use last good Drive scan as initial state (fast path on subsequent launches)
     catalog = {
       ...bundled,
       tools: cache.tools,
@@ -126,18 +182,15 @@ function loadCatalog(): Catalog {
     }
     console.log(`[catalog] Loaded ${cache.tools.length} tools from cache (${cache.scannedAt})`)
   } else {
-    // First-ever launch: fall back to bundled tools list until Drive scan completes
     catalog = { ...bundled }
     console.log(`[catalog] No cache found — using bundled fallback (${bundled.tools.length} tools)`)
   }
 
-  // Kick off background Drive scan immediately; results push via catalog-updated
   triggerBackgroundScan()
-
   return catalog
 }
 
-// ─── Background Drive scan ────────────────────────────────────────────────────
+// ─── Background scan ──────────────────────────────────────────────────────────
 
 function triggerBackgroundScan(): void {
   if (scanInFlight) return
@@ -150,44 +203,49 @@ function triggerBackgroundScan(): void {
 }
 
 async function runDriveScan(notify = false): Promise<void> {
-  const base = getBundledBase()
-  if (!base.toolsBasePath) return
+  const sourcePaths = resolveSourcePaths()
 
-  const rawToolsDir =
-    process.platform === 'win32' ? base.toolsBasePath.windows : base.toolsBasePath.mac
-  const toolsDir = expandPath(rawToolsDir)
-  if (!toolsDir || !existsSync(toolsDir)) {
-    console.warn('[catalog] Drive path not found:', rawToolsDir)
+  if (sourcePaths.length === 0) {
+    console.warn('[catalog] No source paths configured or found — skipping scan')
     return
   }
 
   try {
     const t0 = Date.now()
 
-    // scanForManifests is now async (uses fs/promises), so the timeout race
-    // can actually fire if the Drive is slow or unresponsive.
-    const scan = scanForManifests(toolsDir)
+    // Scan all sources concurrently, with a shared timeout.
+    const scanPromise = Promise.all(
+      sourcePaths.map((dir) => scanForManifests(dir))
+    ).then((results) => results.flat())
+
     const timeout = new Promise<null>((resolve) =>
       setTimeout(() => resolve(null), SCAN_TIMEOUT_MS)
     )
 
-    const scannedTools = await Promise.race([scan, timeout])
+    const scannedTools = await Promise.race([scanPromise, timeout])
     if (!scannedTools) {
-      console.warn(`[catalog] Drive scan timed out after ${SCAN_TIMEOUT_MS}ms — keeping current catalog`)
+      console.warn(`[catalog] Scan timed out after ${SCAN_TIMEOUT_MS}ms — keeping current catalog`)
       return
     }
 
-    console.log(`[catalog] Drive scan: ${scannedTools.length} tools in ${Date.now() - t0}ms`)
+    // De-duplicate by tool id (later sources win if id collides)
+    const toolMap = new Map<string, ToolManifest>()
+    for (const tool of scannedTools) toolMap.set(tool.id, tool)
+    const tools = Array.from(toolMap.values())
 
-    // Read optional categories.json from Drive root
-    const driveCategories = readDriveCategories(toolsDir)
+    console.log(`[catalog] Scan: ${tools.length} tools from ${sourcePaths.length} source(s) in ${Date.now() - t0}ms`)
 
-    // Build final category map: bundled defaults → Drive overrides → auto-generated for unknowns
+    const bundled = getBundledBase()
+
+    // Build category map: bundled defaults → per-source hub.json overrides → auto-generated
     const catMap = new Map<string, CategoryInfo>(
-      (base.categories || []).map((c) => [c.id, c])
+      (bundled.categories || []).map((c) => [c.id, c])
     )
-    for (const c of driveCategories) catMap.set(c.id, c)
-    for (const tool of scannedTools) {
+    for (const dir of sourcePaths) {
+      const driveCategories = readSourceCategories(dir)
+      for (const c of driveCategories) catMap.set(c.id, c)
+    }
+    for (const tool of tools) {
       if (tool.category && !catMap.has(tool.category)) {
         catMap.set(tool.category, {
           id: tool.category as CategoryInfo['id'],
@@ -199,13 +257,12 @@ async function runDriveScan(notify = false): Promise<void> {
     }
     const finalCategories = Array.from(catMap.values())
 
-    // Scanned tools fully replace the list — deleted tools disappear on next scan
     if (catalog) {
-      catalog.tools = scannedTools
+      catalog.tools = tools
       catalog.categories = finalCategories
     }
 
-    saveCache(scannedTools, finalCategories)
+    saveCache(tools, finalCategories)
 
     if (notify) {
       for (const w of BrowserWindow.getAllWindows()) {
@@ -213,19 +270,25 @@ async function runDriveScan(notify = false): Promise<void> {
       }
     }
   } catch (err) {
-    console.warn('[catalog] Drive scan failed:', err)
+    console.warn('[catalog] Scan failed:', err)
   }
 }
 
-function readDriveCategories(toolsDir: string): CategoryInfo[] {
-  const catPath = join(toolsDir, 'categories.json')
-  if (!existsSync(catPath)) return []
-  try {
-    return JSON.parse(readFileSync(catPath, 'utf-8')) as CategoryInfo[]
-  } catch {
-    console.warn('[catalog] Failed to parse categories.json from Drive')
-    return []
+/** Read categories from hub.json (preferred) or categories.json (legacy). */
+function readSourceCategories(sourceDir: string): CategoryInfo[] {
+  for (const name of ['hub.json', 'categories.json']) {
+    const p = join(sourceDir, name)
+    if (!existsSync(p)) continue
+    try {
+      const raw = JSON.parse(readFileSync(p, 'utf-8'))
+      // hub.json may have { label, categories: [...] }; categories.json is a bare array
+      const arr = Array.isArray(raw) ? raw : (raw.categories ?? [])
+      return arr as CategoryInfo[]
+    } catch {
+      console.warn(`[catalog] Failed to parse ${name} in ${sourceDir}`)
+    }
   }
+  return []
 }
 
 // ─── IPC handlers ─────────────────────────────────────────────────────────────
@@ -292,14 +355,10 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('refresh-catalog', async () => {
-    // Reset state so the next get-catalog call re-reads from cache/bundled.
     catalog = null
     detectedApps = null
-    // Re-populate from cache so the UI isn't blank while the scan runs.
-    loadCatalog()
-    // Wait for a fresh Drive scan (notify=true so the renderer updates).
-    // Do NOT also call triggerBackgroundScan() here — loadCatalog() already
-    // queued one via triggerBackgroundScan(). Cancel that and await directly.
+    loadCatalog() // re-populate from cache so the UI isn't blank
+    // Run one fresh scan and notify the renderer when done
     scanInFlight = true
     try {
       await runDriveScan(true)
@@ -307,6 +366,32 @@ export function registerIpcHandlers(): void {
       scanInFlight = false
     }
     return catalog
+  })
+
+  // ─── Settings IPC ────────────────────────────────────────────────────────
+
+  ipcMain.handle('get-settings', (): HubSettings => {
+    return loadSettings()
+  })
+
+  ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
+    saveSettings(settings)
+    // Invalidate catalog so next get-catalog picks up new sources
+    catalog = null
+    return settings
+  })
+
+  ipcMain.handle('detect-default-sources', (): ToolSource[] => {
+    return detectDefaultSources()
+  })
+
+  ipcMain.handle('open-folder-dialog', async (event): Promise<string | null> => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const result = await dialog.showOpenDialog(win!, {
+      properties: ['openDirectory'],
+      title: 'Select Tools Folder',
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
   // ─── App update IPC ──────────────────────────────────────────────────────
@@ -330,7 +415,6 @@ export function registerIpcHandlers(): void {
     rescanTimer = setInterval(() => {
       triggerBackgroundScan()
     }, RESCAN_INTERVAL_MS)
-    // Prevent the timer from blocking process exit
     rescanTimer.unref?.()
   }
 }

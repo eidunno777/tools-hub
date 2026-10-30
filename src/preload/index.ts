@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { HubSettings, ToolSource } from '../shared/settings-types'
 
 const api = {
   // Synchronous value – avoids the renderer needing access to Node's process object.
@@ -26,6 +27,12 @@ const api = {
       ipcRenderer.removeListener('install-progress', handler)
     }
   },
+
+  // ─── Settings ──────────────────────────────────────────────────────────────
+  getSettings: (): Promise<HubSettings> => ipcRenderer.invoke('get-settings'),
+  setSettings: (settings: HubSettings): Promise<HubSettings> => ipcRenderer.invoke('set-settings', settings),
+  detectDefaultSources: (): Promise<ToolSource[]> => ipcRenderer.invoke('detect-default-sources'),
+  openFolderDialog: (): Promise<string | null> => ipcRenderer.invoke('open-folder-dialog'),
 
   // ─── App updates ───────────────────────────────────────────────────────────
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('get-app-version'),

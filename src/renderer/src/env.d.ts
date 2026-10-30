@@ -1,4 +1,5 @@
 import type { Catalog, DetectedApps, InstallResult, InstallProgress } from '../../shared/types'
+import type { HubSettings, ToolSource } from '../../shared/settings-types'
 
 export interface ElectronAPI {
   /** The host OS platform, e.g. 'win32' | 'darwin' | 'linux'. Set from the preload. */
@@ -14,6 +15,12 @@ export interface ElectronAPI {
   refreshCatalog: () => Promise<Catalog>
   onCatalogUpdated: (callback: () => void) => () => void
   onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
+
+  // ─── Settings ────────────────────────────────────────────────────────────
+  getSettings: () => Promise<HubSettings>
+  setSettings: (settings: HubSettings) => Promise<HubSettings>
+  detectDefaultSources: () => Promise<ToolSource[]>
+  openFolderDialog: () => Promise<string | null>
 
   // ─── App updates ─────────────────────────────────────────────────────────
   getAppVersion: () => Promise<string>
