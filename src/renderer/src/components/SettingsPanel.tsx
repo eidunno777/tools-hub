@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu } from 'lucide-react'
+import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
 const HOST_LABELS: Record<string, string> = {
@@ -23,9 +23,11 @@ function slugify(path: string): string {
 export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
+  const [manifestErrors, setManifestErrors] = useState<Array<{ path: string; errors: string[] }>>([])
 
   const reload = useCallback(() => {
     window.api.getSettings().then(setSettings)
+    window.api.getManifestErrors().then(setManifestErrors).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -55,8 +57,35 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
       path,
       label: folderName,
       enabled: true,
+      trust: 'trusted',
     }
     await persist({ ...settings, sources: [...settings.sources, newSource] })
+  }, [settings, persist])
+
+  const addGitHub = useCallback(async () => {
+    if (!settings) return
+    const repo = window.prompt('GitHub repo (owner/repo):', '')
+    if (!repo?.includes('/')) return
+    const label = repo.split('/').pop() ?? repo
+    const newSource: ToolSource = {
+      id: slugify(repo),
+      type: 'github',
+      githubRepo: repo,
+      label,
+      enabled: true,
+      trust: 'untrusted',
+    }
+    await persist({ ...settings, sources: [...settings.sources, newSource] })
+  }, [settings, persist])
+
+  const toggleTrust = useCallback(async (id: string) => {
+    if (!settings) return
+    await persist({
+      ...settings,
+      sources: settings.sources.map((s) =>
+        s.id === id ? { ...s, trust: s.trust === 'trusted' ? 'untrusted' : 'trusted' } : s
+      ),
+    })
   }, [settings, persist])
 
   const removeSource = useCallback(async (id: string) => {
@@ -100,13 +129,22 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
                 Tool Sources
               </h3>
-              <button
-                onClick={addFolder}
-                className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
-              >
-                <Plus size={12} />
-                Add Folder
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={addFolder}
+                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  <FolderOpen size={12} />
+                  Folder
+                </button>
+                <button
+                  onClick={addGitHub}
+                  className="flex items-center gap-1 text-xs text-purple-400 hover:text-purple-300 transition-colors"
+                >
+                  <Github size={12} />
+                  GitHub
+                </button>
+              </div>
             </div>
 
             {settings === null && (
@@ -127,16 +165,33 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                   key={source.id}
                   className="flex items-start gap-2 rounded-lg bg-white/[0.04] border border-white/[0.06] p-3"
                 >
-                  <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
+                  {source.type === 'github'
+                    ? <Github size={14} className="mt-0.5 shrink-0 text-purple-400/70" />
+                    : <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
+                  }
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-white truncate">
-                      {source.label || source.path.split(/[\\/]/).pop()}
-                    </p>
-                    <p className="text-[10px] text-white/30 truncate mt-0.5" title={source.path}>
-                      {source.path}
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-medium text-white truncate">
+                        {source.label || source.path?.split(/[\\/]/).pop() || source.githubRepo}
+                      </p>
+                      {source.type === 'github' && (
+                        <span className="text-[9px] px-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                          GitHub
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-white/30 truncate mt-0.5">
+                      {source.type === 'folder' ? source.path : source.githubRepo}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => toggleTrust(source.id)}
+                      title={source.trust === 'trusted' ? 'Trusted — click to untrust' : 'Untrusted — click to trust'}
+                      className={`transition-colors ${source.trust === 'trusted' ? 'text-emerald-400/70 hover:text-emerald-400' : 'text-amber-400/60 hover:text-amber-400'}`}
+                    >
+                      {source.trust === 'trusted' ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                    </button>
                     <button
                       onClick={() => toggleSource(source.id)}
                       className={`transition-colors ${source.enabled ? 'text-blue-400 hover:text-blue-300' : 'text-white/20 hover:text-white/40'}`}
@@ -156,6 +211,30 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               ))}
             </div>
           </section>
+
+          {/* Manifest validation warnings */}
+          {manifestErrors.length > 0 && (
+            <section>
+              <div className="flex items-center gap-2 mb-2">
+                <AlertTriangle size={13} className="text-amber-400/70" />
+                <h3 className="text-xs font-semibold text-amber-400/70 uppercase tracking-wider">
+                  Manifest Warnings ({manifestErrors.length})
+                </h3>
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {manifestErrors.map((e, i) => (
+                  <div key={i} className="rounded-md bg-amber-500/5 border border-amber-500/15 p-2">
+                    <p className="text-[9px] text-amber-400/60 truncate font-mono" title={e.path}>
+                      {e.path.split(/[\\/]/).slice(-2).join('/')}
+                    </p>
+                    {e.errors.map((err, j) => (
+                      <p key={j} className="text-[9px] text-amber-300/50 mt-0.5">• {err}</p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
           {/* Host path overrides */}

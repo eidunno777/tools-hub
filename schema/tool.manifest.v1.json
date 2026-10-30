@@ -1,0 +1,218 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/eidunno777/ewl-tools/schema/tool.manifest.v1.json",
+  "title": "Tool Manifest v1",
+  "description": "Schema for tool.manifest.json files consumed by the Tools Hub.",
+  "type": "object",
+  "required": ["id", "name", "description", "category", "toolType", "version", "author", "downloadUrl", "installDetection", "icon"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier, kebab-case. Must be stable — changing it loses install history.",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable display name."
+    },
+    "description": {
+      "type": "string",
+      "description": "One-to-two sentence description of what the tool does."
+    },
+    "category": {
+      "type": "string",
+      "description": "Primary category / host app id. Standard values: ae, c4d, houdini, figma, os, photoshop, illustrator, blender."
+    },
+    "toolType": {
+      "type": "string",
+      "description": "Install strategy identifier.",
+      "enum": [
+        "jsx_script",
+        "cep_extension",
+        "ae_preset",
+        "ae_template",
+        "ae_plugin",
+        "c4d_plugin",
+        "c4d_script",
+        "figma_plugin",
+        "houdini_package",
+        "os_tool",
+        "bundle"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "description": "SemVer version string, e.g. \"1.2.3\".",
+      "pattern": "^\\d+\\.\\d+\\.\\d+([.-][a-zA-Z0-9.]+)?$"
+    },
+    "author": {
+      "type": "string",
+      "description": "Author name or organization."
+    },
+    "downloadUrl": {
+      "type": "string",
+      "description": "HTTPS URL to the download asset (zip, exe, etc.).",
+      "pattern": "^https://"
+    },
+    "fileName": {
+      "type": "string",
+      "description": "Override the filename used when the downloaded asset is saved locally."
+    },
+    "folderName": {
+      "type": "string",
+      "description": "Override the folder name used when the asset is extracted."
+    },
+    "installDetection": {
+      "type": "object",
+      "description": "How the hub checks whether this tool is already installed.",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["file_exists", "folder_exists", "registry_check", "custom"]
+        },
+        "relativePath": {
+          "type": "string",
+          "description": "Path relative to the host app's install target."
+        },
+        "absolutePath": {
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "windows": { "type": "string" },
+                "mac": { "type": "string" }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "icon": {
+      "type": "string",
+      "description": "Emoji or URL used as the tool icon."
+    },
+    "requiresAppVersion": {
+      "type": "boolean",
+      "description": "If true, the user must select a host app version before installing."
+    },
+    "appId": {
+      "type": "string",
+      "description": "Which host adapter handles this tool.",
+      "enum": ["aftereffects", "cinema4d", "houdini"]
+    },
+    "files": {
+      "type": "array",
+      "description": "Explicit file copy list for copyFiles strategy.",
+      "items": {
+        "type": "object",
+        "required": ["source", "destination"],
+        "additionalProperties": false,
+        "properties": {
+          "source": { "type": "string" },
+          "destination": { "type": "string" }
+        }
+      }
+    },
+    "platformInstaller": {
+      "type": "object",
+      "description": "Platform-specific native installer (exe, bat, sh).",
+      "additionalProperties": false,
+      "properties": {
+        "windows": {
+          "type": "object",
+          "required": ["type", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string", "enum": ["bat", "ps1", "exe"] },
+            "path": { "type": "string" },
+            "requiresAdmin": { "type": "boolean" }
+          }
+        },
+        "mac": {
+          "type": "object",
+          "required": ["type", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string", "enum": ["command", "sh"] },
+            "path": { "type": "string" }
+          }
+        }
+      }
+    },
+    "openUrl": {
+      "type": "string",
+      "description": "HTTPS URL opened in the user's browser after install (e.g. Figma plugin page).",
+      "pattern": "^https://"
+    },
+    "isScriptUIPanel": {
+      "type": "boolean",
+      "description": "If true (After Effects jsx_script), installs into ScriptUI Panels instead of Scripts."
+    },
+    "localSourcePath": {
+      "type": "string",
+      "description": "Path relative to the source root to the downloadable asset."
+    },
+    "minManagerVersion": {
+      "type": "string",
+      "description": "Minimum hub app version required to install this tool.",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "installRoot": {
+      "type": "object",
+      "description": "bundle only — flat directory to copy the bundle into.",
+      "additionalProperties": false,
+      "properties": {
+        "mac": { "type": "string" },
+        "windows": { "type": "string" }
+      }
+    },
+    "preserveOnUpdate": {
+      "type": "array",
+      "description": "bundle only — path prefixes to skip when copying an update.",
+      "items": { "type": "string" }
+    },
+    "requires": {
+      "type": "object",
+      "description": "bundle only — hard prerequisites checked before install.",
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "type": "string",
+          "description": "semver range for the system Node.js version."
+        }
+      }
+    },
+    "postInstall": {
+      "type": "object",
+      "description": "bundle only — script to run after fresh install.",
+      "additionalProperties": false,
+      "properties": {
+        "mac": { "type": "string" },
+        "windows": { "type": "string" }
+      }
+    },
+    "postUpdate": {
+      "type": "object",
+      "description": "bundle only — script to run after an in-place update.",
+      "additionalProperties": false,
+      "properties": {
+        "mac": { "type": "string" },
+        "windows": { "type": "string" }
+      }
+    },
+    "preUninstall": {
+      "type": "object",
+      "description": "bundle only — script to run before uninstall.",
+      "additionalProperties": false,
+      "properties": {
+        "mac": { "type": "string" },
+        "windows": { "type": "string" }
+      }
+    }
+  }
+}

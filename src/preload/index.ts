@@ -33,6 +33,8 @@ const api = {
   setSettings: (settings: HubSettings): Promise<HubSettings> => ipcRenderer.invoke('set-settings', settings),
   detectDefaultSources: (): Promise<ToolSource[]> => ipcRenderer.invoke('detect-default-sources'),
   openFolderDialog: (): Promise<string | null> => ipcRenderer.invoke('open-folder-dialog'),
+  getManifestErrors: (): Promise<Array<{ path: string; errors: string[] }>> =>
+    ipcRenderer.invoke('get-manifest-errors'),
 
   // ─── App updates ───────────────────────────────────────────────────────────
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('get-app-version'),

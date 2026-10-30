@@ -2,7 +2,6 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
-import { scanForManifests } from './services/catalog-scanner'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
 import { detectApps } from './services/app-detector'
@@ -10,6 +9,8 @@ import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
 import { loadSettings, saveSettings } from './services/settings-store'
 import { expandPath as resolveGlob } from './services/path-resolver'
+import { buildSource, buildLegacySource } from './sources/source-registry'
+import { getManifestValidationErrors } from './services/catalog-scanner'
 import { HubConfig } from '../shared/hub.config'
 import type { Catalog, ToolManifest, CategoryInfo, DetectedApps } from '../shared/types'
 import type { HubSettings, ToolSource } from '../shared/settings-types'
@@ -105,35 +106,6 @@ function isSafeUrl(url: string): boolean {
   }
 }
 
-// ─── Source resolution ────────────────────────────────────────────────────────
-
-/**
- * Resolve the active scan paths.
- *
- * Priority:
- *   1. Enabled sources from settings.json
- *   2. Legacy fallback: toolsBasePath from catalog.json (for users who haven't
- *      run onboarding yet). This keeps the app working after an update.
- */
-function resolveSourcePaths(): string[] {
-  const settings = loadSettings()
-  const active = settings.sources.filter((s) => s.enabled && s.type === 'folder')
-
-  if (active.length > 0) {
-    return active.map((s) => s.path).filter((p) => existsSync(p))
-  }
-
-  // Legacy fallback: use catalog.json's toolsBasePath
-  const base = getBundledBase()
-  const rawPath =
-    process.platform === 'win32'
-      ? base.toolsBasePath?.windows ?? HubConfig.defaultSourcePaths.windows
-      : base.toolsBasePath?.mac ?? HubConfig.defaultSourcePaths.mac
-
-  const resolved = expandPath(rawPath)
-  return resolved && existsSync(resolved) ? [resolved] : []
-}
-
 /**
  * Auto-detect candidate source paths for first-run onboarding.
  * Returns an array of absolute paths that exist on this machine.
@@ -155,6 +127,7 @@ export function detectDefaultSources(): ToolSource[] {
         path: resolved,
         label: basename(resolved),
         enabled: true,
+        trust: 'trusted',
       })
     }
   }
@@ -203,21 +176,25 @@ function triggerBackgroundScan(): void {
 }
 
 async function runDriveScan(notify = false): Promise<void> {
-  const sourcePaths = resolveSourcePaths()
+  const settings = loadSettings()
+  const activeConfigs = settings.sources.filter((s) => s.enabled)
 
-  if (sourcePaths.length === 0) {
-    console.warn('[catalog] No source paths configured or found — skipping scan')
+  // Build source services from settings. Fall back to legacy Drive path if none configured.
+  let sources = activeConfigs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
+  if (sources.length === 0) {
+    const legacy = buildLegacySource()
+    if (legacy) sources = [legacy]
+  }
+
+  if (sources.length === 0) {
+    console.warn('[catalog] No sources configured or reachable — skipping scan')
     return
   }
 
   try {
     const t0 = Date.now()
 
-    // Scan all sources concurrently, with a shared timeout.
-    const scanPromise = Promise.all(
-      sourcePaths.map((dir) => scanForManifests(dir))
-    ).then((results) => results.flat())
-
+    const scanPromise = Promise.all(sources.map((s) => s.list())).then((results) => results.flat())
     const timeout = new Promise<null>((resolve) =>
       setTimeout(() => resolve(null), SCAN_TIMEOUT_MS)
     )
@@ -228,12 +205,14 @@ async function runDriveScan(notify = false): Promise<void> {
       return
     }
 
-    // De-duplicate by tool id (later sources win if id collides)
+    // De-duplicate by tool id (earlier sources win; sources are ordered by user preference)
     const toolMap = new Map<string, ToolManifest>()
-    for (const tool of scannedTools) toolMap.set(tool.id, tool)
+    for (const tool of scannedTools) {
+      if (!toolMap.has(tool.id)) toolMap.set(tool.id, tool)
+    }
     const tools = Array.from(toolMap.values())
 
-    console.log(`[catalog] Scan: ${tools.length} tools from ${sourcePaths.length} source(s) in ${Date.now() - t0}ms`)
+    console.log(`[catalog] Scan: ${tools.length} tools from ${sources.length} source(s) in ${Date.now() - t0}ms`)
 
     const bundled = getBundledBase()
 
@@ -241,9 +220,11 @@ async function runDriveScan(notify = false): Promise<void> {
     const catMap = new Map<string, CategoryInfo>(
       (bundled.categories || []).map((c) => [c.id, c])
     )
-    for (const dir of sourcePaths) {
-      const driveCategories = readSourceCategories(dir)
-      for (const c of driveCategories) catMap.set(c.id, c)
+    for (const source of sources) {
+      if (source.categories) {
+        const cats = await source.categories()
+        for (const c of cats) catMap.set(c.id, c)
+      }
     }
     for (const tool of tools) {
       if (tool.category && !catMap.has(tool.category)) {
@@ -272,23 +253,6 @@ async function runDriveScan(notify = false): Promise<void> {
   } catch (err) {
     console.warn('[catalog] Scan failed:', err)
   }
-}
-
-/** Read categories from hub.json (preferred) or categories.json (legacy). */
-function readSourceCategories(sourceDir: string): CategoryInfo[] {
-  for (const name of ['hub.json', 'categories.json']) {
-    const p = join(sourceDir, name)
-    if (!existsSync(p)) continue
-    try {
-      const raw = JSON.parse(readFileSync(p, 'utf-8'))
-      // hub.json may have { label, categories: [...] }; categories.json is a bare array
-      const arr = Array.isArray(raw) ? raw : (raw.categories ?? [])
-      return arr as CategoryInfo[]
-    } catch {
-      console.warn(`[catalog] Failed to parse ${name} in ${sourceDir}`)
-    }
-  }
-  return []
 }
 
 // ─── IPC handlers ─────────────────────────────────────────────────────────────
@@ -339,6 +303,22 @@ export function registerIpcHandlers(): void {
     if (!tool) return { success: false, error: 'Tool not found' }
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window) return { success: false, error: 'No window found' }
+
+    // Warn before running scripts from untrusted sources
+    if (tool._sourceTrust === 'untrusted' &&
+        (tool.toolType === 'os_tool' || tool.toolType === 'bundle')) {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        buttons: ['Install anyway', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Untrusted Source',
+        message: `"${tool.name}" comes from an untrusted source and will run installer scripts on your machine.`,
+        detail: `Source: ${tool._sourceId ?? 'unknown'}\n\nOnly install tools from sources you trust.`,
+      })
+      if (response === 1) return { success: false, error: 'Cancelled by user' }
+    }
+
     return installTool(tool, appPath, window, cat)
   })
 
@@ -387,6 +367,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('detect-default-sources', (): ToolSource[] => {
     return detectDefaultSources()
+  })
+
+  ipcMain.handle('get-manifest-errors', () => {
+    return getManifestValidationErrors()
   })
 
   ipcMain.handle('open-folder-dialog', async (event): Promise<string | null> => {

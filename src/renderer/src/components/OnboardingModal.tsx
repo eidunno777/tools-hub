@@ -41,6 +41,7 @@ export function OnboardingModal({ onComplete }: Props) {
       path,
       label: folderName,
       enabled: true,
+      trust: 'trusted',
     }
     setDetected((prev) => {
       if (prev.find((s) => s.path === path)) return prev

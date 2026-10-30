@@ -21,6 +21,7 @@ export interface ElectronAPI {
   setSettings: (settings: HubSettings) => Promise<HubSettings>
   detectDefaultSources: () => Promise<ToolSource[]>
   openFolderDialog: () => Promise<string | null>
+  getManifestErrors: () => Promise<Array<{ path: string; errors: string[] }>>
 
   // ─── App updates ─────────────────────────────────────────────────────────
   getAppVersion: () => Promise<string>

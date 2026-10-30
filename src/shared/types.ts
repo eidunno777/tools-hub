@@ -76,6 +76,10 @@ export interface ManagedFileManifest {
 export interface ToolManifest {
   id: string
   name: string
+  /** Runtime field — set by the hub when scanning sources. Not stored in tool.manifest.json. */
+  _sourceId?: string
+  /** Runtime field — trust level of the source this tool came from. */
+  _sourceTrust?: 'trusted' | 'untrusted'
   description: string
   category: ToolCategory
   toolType: ToolType

@@ -1,7 +1,41 @@
 import { readFileSync, existsSync } from 'fs'
 import { readdir } from 'fs/promises'
 import { join } from 'path'
+import Ajv from 'ajv'
 import type { ToolManifest } from '../../shared/types'
+
+// ─── Schema validation ───────────────────────────────────────────────────────
+
+let _ajvValidate: ReturnType<InstanceType<typeof Ajv>['compile']> | null = null
+
+function getValidator() {
+  if (_ajvValidate) return _ajvValidate
+  try {
+    const schemaPath = join(__dirname, '../../../schema/tool.manifest.v1.json')
+    const schema = JSON.parse(readFileSync(schemaPath, 'utf-8'))
+    const ajv = new Ajv({ allErrors: true, unknownFormats: 'ignore' })
+    _ajvValidate = ajv.compile(schema)
+  } catch {
+    // If schema file is missing (e.g. dev build without assets), skip validation
+    _ajvValidate = () => true
+  }
+  return _ajvValidate
+}
+
+export interface ManifestValidationError {
+  path: string
+  errors: string[]
+}
+
+const _validationErrors: ManifestValidationError[] = []
+
+export function getManifestValidationErrors(): ManifestValidationError[] {
+  return [..._validationErrors]
+}
+
+function clearValidationErrors(): void {
+  _validationErrors.length = 0
+}
 
 // Directory names to skip during the catalog scan. These never contain
 // a tool.manifest.json and recursing into them is very slow on
@@ -59,6 +93,9 @@ export async function scanForManifests(
   depth = 0,
   maxDepth = MAX_SCAN_DEPTH
 ): Promise<ToolManifest[]> {
+  // Clear errors only on the root call (depth === 0)
+  if (depth === 0) clearValidationErrors()
+
   const manifests: ToolManifest[] = []
   if (!existsSync(dir) || depth > maxDepth) return manifests
 
@@ -67,6 +104,15 @@ export async function scanForManifests(
     try {
       const raw = JSON.parse(readFileSync(manifestPath, 'utf-8'))
       if (raw.id && raw.name) {
+        // Validate against schema (warn, but still load)
+        const validate = getValidator()
+        if (!validate(raw)) {
+          const errors = (validate.errors ?? []).map(
+            (e) => `${e.dataPath || '/'} ${e.message}`
+          )
+          _validationErrors.push({ path: manifestPath, errors })
+          console.warn(`[hub] manifest validation warnings for ${manifestPath}:`, errors)
+        }
         manifests.push(normalizeManifest(raw))
         // A directory containing a manifest is itself a tool root —
         // there is no value in recursing further into it.
