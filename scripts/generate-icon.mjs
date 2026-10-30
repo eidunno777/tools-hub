@@ -23,9 +23,9 @@ async function generateIcon() {
   try {
     console.log(`Converting SVG to PNG: ${svgPath} → ${pngPath}`);
     
-    // Generate 256x256 PNG (standard icon size)
-    await sharp(svgPath, { density: 192 })
-      .resize(256, 256, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    // 1024x1024: macOS requires >= 512x512; Windows downsamples as needed.
+    await sharp(svgPath, { density: 384 })
+      .resize(1024, 1024, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png()
       .toFile(pngPath);
     
