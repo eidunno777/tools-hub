@@ -5,6 +5,7 @@ import { exec, execSync } from 'child_process'
 import type { ToolManifest, InstallResult, ManagedFileManifest } from '../../shared/types'
 import { getDetectionPathsForVersion } from './install-detector'
 import { expandPath } from './path-resolver'
+import { removeLedgerEntry } from './install-ledger'
 
 function isWritable(dir: string): boolean {
   try {
@@ -241,6 +242,10 @@ export async function uninstallTool(
       default:
         return { success: false, error: `Unknown tool type: ${tool.toolType}` }
     }
+
+    // Remove ledger entries for this tool (optionally filtered by host version)
+    const hostVersion = appPath ? (appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? '') : undefined
+    removeLedgerEntry(tool.id, hostVersion)
 
     return { success: true }
   } catch (error) {

@@ -3,6 +3,8 @@ import { join, basename } from 'path'
 import { app, BrowserWindow } from 'electron'
 import AdmZip from 'adm-zip'
 import { HubConfig } from '../../shared/hub.config'
+import { upsertLedgerEntry } from './install-ledger'
+import { toolTypeToHostTarget } from '../hosts/registry'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
 import { resolveInstallPath, expandPath } from './path-resolver'
@@ -175,6 +177,13 @@ export async function installTool(
         stage: 'done',
         message: 'Installed!'
       })
+      upsertLedgerEntry({
+        toolId: tool.id,
+        version: tool.version,
+        hostId: 'os',
+        hostVersion: '',
+        installPath: installRoot,
+      })
       return { success: true }
     }
 
@@ -226,6 +235,18 @@ export async function installTool(
       progress: 100,
       stage: 'done',
       message: 'Installed!'
+    })
+
+    // Record the install in the ledger so subsequent update checks use
+    // version comparison instead of MD5-hashing Drive files.
+    const ht = toolTypeToHostTarget(tool.toolType)
+    const hostVersion = appPath ? (appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? '') : ''
+    upsertLedgerEntry({
+      toolId: tool.id,
+      version: tool.version,
+      hostId: ht?.hostId ?? 'os',
+      hostVersion,
+      installPath: installDir || undefined,
     })
 
     return { success: true }
