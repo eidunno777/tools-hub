@@ -2,6 +2,10 @@
 
 A tool = a folder containing a `tool.manifest.json` plus the files to install. Put it inside any source folder the hub watches; it appears on the next scan (≤5 min, or hit refresh). No rebuild needed.
 
+## 0. Easiest: use the skill
+
+Open this repo in Cursor and ask: *"Use new-hub-tool: <what the tool does, for which app>."* It builds the tool and manifest in your source folder (skill: `.cursor/skills/new-hub-tool`). The steps below are the manual route.
+
 ## 1. Scaffold
 
 ```bash

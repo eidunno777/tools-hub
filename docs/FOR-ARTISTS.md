@@ -1,31 +1,36 @@
 # Tools Manager for Artists
 
-One app for all your studio's scripts, plugins and presets. Click **Install** and the files land in the right folder for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender or Figma. When a new version ships, you get an **Update** button.
+Two things in one:
 
-**Why use it**
-- No more "where does this file go?"
-- Everyone on the team gets the same tools and updates.
-- Fixes ship once and reach every machine.
-- Uninstall is one click.
+1. **An installer.** One app for all your scripts, plugins and presets. Click **Install** and files land in the right folder for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender or Figma. New versions show an **Update** button.
+2. **A template for vibe-coding tools.** Describe a tool to the AI, and the **new-hub-tool skill** builds it and puts it in your shared tools folder. It shows up in the app, and your team gets it automatically, on any machine.
+
+## Make a tool (the skill)
+
+One-time setup: clone this repo and open it in Cursor. The skill lives in `.cursor/skills/new-hub-tool`. To use it in any project, copy that folder to `~/.cursor/skills/`.
+
+Then, in Cursor chat, say what you want:
+
+> Use new-hub-tool: an After Effects script that sets all selected layers to the comp's in/out points.
+
+The AI will:
+1. Find your tools folder (from the app's Settings).
+2. Write the script in its own folder.
+3. Write the `tool.manifest.json` that makes it installable.
+
+Then open the manager, press **Rescan**, and install it. Test it, and ask the AI for tweaks in plain language.
+
+**To update a tool:** ask the AI to change it. The skill bumps the version, and everyone sees **Update**.
+
+## Share it
+
+Put your tools folder on Google Drive, Dropbox or a network drive. Every teammate or computer adds that folder under **Settings → Tool Sources → Folder**. That's it. You can also share via a **GitHub** repo.
 
 ## Settings
 
-- **Tool Sources:** where tools come from. Add a **Folder** (Drive, Dropbox, local) or a **GitHub** library.
-  - Shield: green = trusted. Amber = asks before running installers.
-  - Toggle turns a source off. Trash removes it (your files stay).
-- **Host App Overrides:** only needed if an app isn't found automatically.
+- **Tool Sources:** where tools come from (**Folder** or **GitHub**). Shield: green = trusted, amber = asks before running installers. Toggle turns a source off; trash removes it (files stay).
+- **Host App Overrides:** only if an app isn't found automatically.
 - **Rescan & Close:** reload after changes.
-
-## Make your own tool with AI
-
-1. Describe the job: *"An After Effects script that sets all selected layers to the comp's in/out points."*
-2. Have the AI write it, then test it in your app and ask for tweaks.
-3. Put the script in a new folder inside your tools folder, then paste this to the AI:
-
-   > Read `docs/MANIFEST.md` and create a valid `tool.manifest.json` for this script. Host: **[app]**. Version 1.0.0.
-
-4. Press **Rescan** in the manager and install it. If your folder is shared, your team sees it too.
-5. To update later: edit the script and raise `version` in the manifest (1.0.0 to 1.0.1).
 
 Only add sources you trust. Installers can run code on your machine.
 
