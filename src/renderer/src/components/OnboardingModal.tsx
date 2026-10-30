@@ -153,7 +153,7 @@ export function OnboardingModal({ onComplete }: Props) {
             onClick={() => finish(false)}
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 transition-colors"
           >
-            {selected.size > 0 ? 'Add selected &amp; continue' : 'Continue without a source'}
+            {selected.size > 0 ? 'Add selected & continue' : 'Continue without a source'}
             <ChevronRight size={13} />
           </button>
         </div>

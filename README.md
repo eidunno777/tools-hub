@@ -33,6 +33,7 @@ GitHub sources default to **untrusted**; folder sources to **trusted**. Installi
 
 ## Docs
 
+- [**For artists** (what it is, settings, making tools with AI)](docs/FOR-ARTISTS.md)
 - [Creating a tool](docs/CREATING-TOOLS.md)
 - [Manifest reference](docs/MANIFEST.md) · [JSON Schema](schema/tool.manifest.v1.json)
 - [Sources](docs/SOURCES.md)

@@ -235,7 +235,6 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               </div>
             </section>
           )}
-        </div>
 
           {/* Host path overrides */}
           <section>
@@ -254,12 +253,14 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 <div key={hostId} className="flex items-center gap-2">
                   <span className="text-xs text-white/50 w-24 shrink-0">{label}</span>
                   <input
+                    key={`${hostId}:${settings?.hostOverrides?.[hostId] ?? ''}`}
                     type="text"
                     placeholder="auto-detect"
-                    value={settings?.hostOverrides?.[hostId] ?? ''}
-                    onChange={(e) => {
+                    defaultValue={settings?.hostOverrides?.[hostId] ?? ''}
+                    onBlur={(e) => {
                       if (!settings) return
                       const v = e.target.value.trim()
+                      if (v === (settings.hostOverrides?.[hostId] ?? '')) return
                       const next = { ...settings.hostOverrides }
                       if (v) next[hostId] = v; else delete next[hostId]
                       persist({ ...settings, hostOverrides: next })
@@ -281,6 +282,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               ))}
             </div>
           </section>
+        </div>
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-white/10">

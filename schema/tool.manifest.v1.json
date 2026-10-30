@@ -103,7 +103,7 @@
     "appId": {
       "type": "string",
       "description": "Which host adapter handles this tool.",
-      "enum": ["aftereffects", "cinema4d", "houdini"]
+      "enum": ["aftereffects", "cinema4d", "houdini", "photoshop", "illustrator", "blender", "figma", "os"]
     },
     "files": {
       "type": "array",
