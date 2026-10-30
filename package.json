@@ -8,6 +8,7 @@
     "build": "node scripts/generate-icon.mjs && electron-vite build && electron-builder",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
     "build-catalog": "tsx scripts/build-catalog.ts",
     "postinstall": "electron-builder install-app-deps"
   },
@@ -33,7 +34,8 @@
     "sharp": "^0.34.5",
     "tailwindcss": "^4.0.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vitest": "^5.0.5"
   },
   "build": {
     "appId": "com.ewl.tools",
@@ -53,6 +55,10 @@
       {
         "from": "logo",
         "to": "logo"
+      },
+      {
+        "from": "schema",
+        "to": "schema"
       }
     ],
     "win": {
@@ -61,7 +67,7 @@
       ],
       "icon": "logo/EWL_Tools_Manager_Logo.png",
       "sign": null,
-      "requestedExecutionLevel": "requireAdministrator"
+      "requestedExecutionLevel": "asInvoker"
     },
     "mac": {
       "target": [

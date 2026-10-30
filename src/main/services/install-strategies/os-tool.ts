@@ -1,5 +1,5 @@
-import { exec, execSync } from 'child_process'
-import { existsSync } from 'fs'
+import { execFile } from 'child_process'
+import { existsSync, chmodSync } from 'fs'
 import { join } from 'path'
 import type { ToolManifest } from '../../../shared/types'
 
@@ -20,31 +20,39 @@ export async function installOsTool(
       throw new Error(`Installer not found: ${installerPath}`)
     }
 
-    if (installer.windows.requiresAdmin) {
-      const escaped = installerPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-      const cmd =
-        installer.windows.type === 'bat'
-          ? `cmd /c "${escaped}"`
-          : `powershell -File "${escaped}"`
-
-      return new Promise((resolve, reject) => {
-        exec(cmd, { cwd: downloadedPath }, (error) => {
-          if (error) reject(error)
-          else resolve()
-        })
-      })
-    } else {
-      execSync(`"${installerPath}"`, { cwd: downloadedPath })
-    }
+    const { type } = installer.windows
+    await runExecFile(
+      type === 'bat'
+        ? ['cmd.exe', ['/c', installerPath]]
+        : type === 'ps1'
+          ? ['powershell.exe', ['-ExecutionPolicy', 'Bypass', '-File', installerPath]]
+          : [installerPath, []],
+      downloadedPath
+    )
   } else if (platform === 'darwin' && installer.mac) {
     const installerPath = join(downloadedPath, installer.mac.path)
     if (!existsSync(installerPath)) {
       throw new Error(`Installer not found: ${installerPath}`)
     }
 
-    execSync(`chmod +x "${installerPath}"`)
-    execSync(`"${installerPath}"`, { cwd: downloadedPath })
+    // Ensure executable bit is set (common on extracted zips)
+    try { chmodSync(installerPath, 0o755) } catch { /* ignore */ }
+
+    await runExecFile([installerPath, []], downloadedPath)
   } else {
     throw new Error(`No installer available for platform: ${platform}`)
   }
+}
+
+/** Wraps execFile in a Promise. Accepts [cmd, args] tuple. */
+function runExecFile(
+  [cmd, args]: [string, string[]],
+  cwd: string
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { cwd }, (error) => {
+      if (error) reject(error)
+      else resolve()
+    })
+  })
 }

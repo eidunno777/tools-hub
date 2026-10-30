@@ -11,7 +11,12 @@ let _ajvValidate: ReturnType<InstanceType<typeof Ajv>['compile']> | null = null
 function getValidator() {
   if (_ajvValidate) return _ajvValidate
   try {
-    const schemaPath = join(__dirname, '../../../schema/tool.manifest.v1.json')
+    // Walk up candidate paths: works both in dev (out/main/...) and packaged (resources/schema/).
+    const candidates = [
+      join(__dirname, '../../../schema/tool.manifest.v1.json'), // dev: repo root
+      join(process.resourcesPath ?? '', 'schema/tool.manifest.v1.json'), // packaged
+    ]
+    const schemaPath = candidates.find(existsSync) ?? candidates[0]
     const schema = JSON.parse(readFileSync(schemaPath, 'utf-8'))
     const ajv = new Ajv({ allErrors: true, unknownFormats: 'ignore' })
     _ajvValidate = ajv.compile(schema)

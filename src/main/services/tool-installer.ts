@@ -1,5 +1,5 @@
 import { mkdirSync, copyFileSync, readdirSync, existsSync, statSync } from 'fs'
-import { join, basename } from 'path'
+import { join, basename, sep } from 'path'
 import { app, BrowserWindow } from 'electron'
 import AdmZip from 'adm-zip'
 import { HubConfig } from '../../shared/hub.config'
@@ -25,6 +25,16 @@ function extractZip(zipPath: string): string {
   const zip = new AdmZip(zipPath)
   const extractDir = join(app.getPath('temp'), HubConfig.tempFolderName, 'extracted-' + Date.now())
   mkdirSync(extractDir, { recursive: true })
+
+  // Path-traversal guard: reject any entry whose resolved path escapes extractDir
+  const extractDirNorm = extractDir + sep
+  for (const entry of zip.getEntries()) {
+    const resolved = join(extractDir, entry.entryName)
+    if (!resolved.startsWith(extractDirNorm) && resolved !== extractDir) {
+      throw new Error(`Zip path traversal attempt detected: ${entry.entryName}`)
+    }
+  }
+
   zip.extractAllTo(extractDir, true)
   return extractDir
 }
