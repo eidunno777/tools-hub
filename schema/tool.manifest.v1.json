@@ -17,7 +17,29 @@
     "icon"
   ],
   "additionalProperties": false,
+  "patternProperties": {
+    "^//": { "type": "string" }
+  },
+  "definitions": {
+    "shim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "build": { "type": "string" },
+        "path": { "type": "string" }
+      }
+    }
+  },
   "properties": {
+    "appShim": {
+      "type": "object",
+      "description": "bundle only — per-platform launcher shim built after install.",
+      "additionalProperties": false,
+      "properties": {
+        "mac": { "$ref": "#/definitions/shim" },
+        "windows": { "$ref": "#/definitions/shim" }
+      }
+    },
     "id": {
       "type": "string",
       "description": "Unique identifier, kebab-case. Must be stable — changing it loses install history.",
@@ -64,8 +86,8 @@
     },
     "downloadUrl": {
       "type": "string",
-      "description": "HTTPS URL to the download asset (zip, exe, etc.).",
-      "pattern": "^https://"
+      "description": "HTTPS URL to the download asset (zip, exe, etc.). Empty string for local-folder sources (uses localSourcePath).",
+      "pattern": "^(https://.*)?$"
     },
     "fileName": {
       "type": "string",
@@ -225,11 +247,15 @@
               "type": "string",
               "enum": [
                 "command",
-                "sh"
+                "sh",
+                "pkg"
               ]
             },
             "path": {
               "type": "string"
+            },
+            "requiresAdmin": {
+              "type": "boolean"
             }
           }
         }

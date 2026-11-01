@@ -35,10 +35,14 @@ export async function installOsTool(
       throw new Error(`Installer not found: ${installerPath}`)
     }
 
-    // Ensure executable bit is set (common on extracted zips)
-    try { chmodSync(installerPath, 0o755) } catch { /* ignore */ }
-
-    await runExecFile([installerPath, []], downloadedPath)
+    if (installer.mac.type === 'pkg') {
+      // Launch the macOS Installer GUI and wait for it to close
+      await runExecFile(['open', ['-W', installerPath]], downloadedPath)
+    } else {
+      // Ensure executable bit is set (common on extracted zips)
+      try { chmodSync(installerPath, 0o755) } catch { /* ignore */ }
+      await runExecFile([installerPath, []], downloadedPath)
+    }
   } else {
     throw new Error(`No installer available for platform: ${platform}`)
   }

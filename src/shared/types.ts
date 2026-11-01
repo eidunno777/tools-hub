@@ -36,7 +36,7 @@ export interface InstallDetection {
 
 export interface PlatformInstaller {
   windows?: { type: 'bat' | 'ps1' | 'exe'; path: string; requiresAdmin?: boolean }
-  mac?: { type: 'command' | 'sh'; path: string }
+  mac?: { type: 'command' | 'sh' | 'pkg'; path: string; requiresAdmin?: boolean }
 }
 
 /**

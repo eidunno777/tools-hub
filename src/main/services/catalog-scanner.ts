@@ -109,6 +109,8 @@ export async function scanForManifests(
     try {
       const raw = JSON.parse(readFileSync(manifestPath, 'utf-8'))
       if (raw.id && raw.name) {
+        // Normalize variant keys (macos → mac) before validating
+        normalizeManifest(raw)
         // Validate against schema (warn, but still load)
         const validate = getValidator()
         if (!validate(raw)) {
