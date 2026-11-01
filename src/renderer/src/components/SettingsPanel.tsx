@@ -9,6 +9,12 @@ const HOST_LABELS: Record<string, string> = {
   photoshop: 'Photoshop',
   illustrator: 'Illustrator',
   blender: 'Blender',
+  unreal: 'Unreal Engine',
+  unity: 'Unity (project folder for packages/assets)',
+  cavalry: 'Cavalry',
+  premiere: 'Premiere Pro',
+  zbrush: 'ZBrush',
+  touchdesigner: 'TouchDesigner',
 }
 
 interface Props {
@@ -23,6 +29,9 @@ function slugify(path: string): string {
 export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
+  const [addingRepo, setAddingRepo] = useState(false)
+  const [repoInput, setRepoInput] = useState('')
+  const [repoError, setRepoError] = useState<string | null>(null)
   const [manifestErrors, setManifestErrors] = useState<Array<{ path: string; errors: string[] }>>([])
 
   const reload = useCallback(() => {
@@ -64,19 +73,33 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
 
   const addGitHub = useCallback(async () => {
     if (!settings) return
-    const repo = window.prompt('GitHub repo (owner/repo):', '')
-    if (!repo?.includes('/')) return
-    const label = repo.split('/').pop() ?? repo
+    // Accept "owner/repo" or a pasted github.com URL.
+    const repo = repoInput
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/\/+$/, '')
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+      setRepoError('Use the form owner/repo')
+      return
+    }
+    if (settings.sources.some((s) => s.githubRepo?.toLowerCase() === repo.toLowerCase())) {
+      setRepoError('Already added')
+      return
+    }
     const newSource: ToolSource = {
       id: slugify(repo),
       type: 'github',
       githubRepo: repo,
-      label,
+      label: repo.split('/')[1],
       enabled: true,
       trust: 'untrusted',
     }
     await persist({ ...settings, sources: [...settings.sources, newSource] })
-  }, [settings, persist])
+    setRepoInput('')
+    setRepoError(null)
+    setAddingRepo(false)
+  }, [settings, persist, repoInput])
 
   const toggleTrust = useCallback(async (id: string) => {
     if (!settings) return
@@ -138,7 +161,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                   Folder
                 </button>
                 <button
-                  onClick={addGitHub}
+                  onClick={() => { setAddingRepo((v) => !v); setRepoError(null) }}
                   className="flex items-center gap-1 text-xs text-purple-400 hover:text-purple-300 transition-colors"
                 >
                   <Github size={12} />
@@ -146,6 +169,31 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </button>
               </div>
             </div>
+
+            {addingRepo && (
+              <div className="mb-3">
+                <div className="flex gap-2">
+                  <input
+                    autoFocus
+                    value={repoInput}
+                    onChange={(e) => { setRepoInput(e.target.value); setRepoError(null) }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') addGitHub()
+                      if (e.key === 'Escape') setAddingRepo(false)
+                    }}
+                    placeholder="owner/repo or GitHub URL"
+                    className="flex-1 min-w-0 rounded-md bg-white/[0.06] border border-white/10 px-2 py-1 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-purple-400/50"
+                  />
+                  <button
+                    onClick={addGitHub}
+                    className="rounded-md bg-purple-500/20 border border-purple-500/30 px-2 py-1 text-xs text-purple-300 hover:bg-purple-500/30 transition-colors"
+                  >
+                    Add
+                  </button>
+                </div>
+                {repoError && <p className="mt-1 text-[11px] text-red-400">{repoError}</p>}
+              </div>
+            )}
 
             {settings === null && (
               <p className="text-xs text-white/30">Loading…</p>

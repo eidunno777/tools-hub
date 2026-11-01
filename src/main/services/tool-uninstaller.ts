@@ -1,4 +1,5 @@
-import { existsSync, unlinkSync, rmSync, accessSync, constants, readFileSync } from 'fs'
+import { existsSync, unlinkSync, rmSync, accessSync, constants, readFileSync, statSync } from 'fs'
+import { hostVersionLabel } from '../hosts/registry'
 import { join, dirname } from 'path'
 import { homedir } from 'os'
 import { exec, execSync } from 'child_process'
@@ -154,6 +155,20 @@ export async function uninstallTool(
         if (!absPath || !existsSync(absPath)) return { success: false, error: 'File not found' }
         await deleteWithElevation(absPath)
         break
+      }
+
+      case 'host_tool': {
+        const candidates = getDetectionPathsForVersion(tool, appPath ?? '')
+        let removed = false
+        for (const p of candidates) {
+          if (!existsSync(p)) continue
+          if (statSync(p).isDirectory()) await deleteFolderWithElevation(p)
+          else await deleteWithElevation(p)
+          removed = true
+        }
+        if (!removed) return { success: false, error: 'Tool files not found' }
+        removeLedgerEntry(tool.id, hostVersionLabel(appPath))
+        return { success: true }
       }
 
       case 'figma_plugin':

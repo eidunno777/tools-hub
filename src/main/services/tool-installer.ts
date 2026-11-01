@@ -4,7 +4,8 @@ import { app, BrowserWindow } from 'electron'
 import AdmZip from 'adm-zip'
 import { HubConfig } from '../../shared/hub.config'
 import { upsertLedgerEntry } from './install-ledger'
-import { toolTypeToHostTarget } from '../hosts/registry'
+import { toolTypeToHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel } from '../hosts/registry'
+import { installHostFiles } from './install-strategies/host-files'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
 import { resolveInstallPath, expandPath } from './path-resolver'
@@ -82,7 +83,7 @@ export async function installTool(
       if (!meetsMinVersion(app.getVersion(), tool.minManagerVersion)) {
         return {
           success: false,
-          error: `This tool requires Tools Manager v${tool.minManagerVersion} or later. Please update the app first.`
+          error: `This tool requires Tools Hub v${tool.minManagerVersion} or later. Please update the app first.`
         }
       }
     }
@@ -193,6 +194,32 @@ export async function installTool(
         hostId: 'os',
         hostVersion: '',
         installPath: installRoot,
+      })
+      return { success: true }
+    }
+
+    // Generic adapter-driven install: manifest declares `host` + `target`.
+    if (tool.toolType === 'host_tool') {
+      if (!tool.host || !tool.target) {
+        throw new Error('host_tool manifests need both `host` and `target`')
+      }
+      const dir = resolveHostToolDir(tool.host, tool.target, appPath)
+      if (!dir) {
+        throw new Error(
+          hostTargetNeedsVersion(tool.host, tool.target)
+            ? `Select a ${tool.host} version to install into (or set a path in Settings > Host App Overrides).`
+            : `Unknown target "${tool.target}" for host "${tool.host}"`
+        )
+      }
+      sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
+      installHostFiles(tool, installSource, dir)
+      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Installed!' })
+      upsertLedgerEntry({
+        toolId: tool.id,
+        version: tool.version,
+        hostId: tool.host,
+        hostVersion: hostVersionLabel(appPath),
+        installPath: dir,
       })
       return { success: true }
     }

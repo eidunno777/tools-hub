@@ -1,10 +1,21 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/eidunno777/ewl-tools/schema/tool.manifest.v1.json",
+  "$id": "https://github.com/eidunno777/tools-hub/schema/tool.manifest.v1.json",
   "title": "Tool Manifest v1",
   "description": "Schema for tool.manifest.json files consumed by the Tools Hub.",
   "type": "object",
-  "required": ["id", "name", "description", "category", "toolType", "version", "author", "downloadUrl", "installDetection", "icon"],
+  "required": [
+    "id",
+    "name",
+    "description",
+    "category",
+    "toolType",
+    "version",
+    "author",
+    "downloadUrl",
+    "installDetection",
+    "icon"
+  ],
   "additionalProperties": false,
   "properties": {
     "id": {
@@ -22,11 +33,11 @@
     },
     "category": {
       "type": "string",
-      "description": "Primary category / host app id. Standard values: ae, c4d, houdini, figma, os, photoshop, illustrator, blender."
+      "description": "Primary category / host app id. Standard values: ae, c4d, houdini, figma, os, photoshop, illustrator, blender, unreal, unity, cavalry, premiere, zbrush, touchdesigner."
     },
     "toolType": {
       "type": "string",
-      "description": "Install strategy identifier.",
+      "description": "Install strategy identifier. Use host_tool (with host + target) for any host listed in HOSTS.md that has no dedicated type.",
       "enum": [
         "jsx_script",
         "cep_extension",
@@ -38,7 +49,8 @@
         "figma_plugin",
         "houdini_package",
         "os_tool",
-        "bundle"
+        "bundle",
+        "host_tool"
       ]
     },
     "version": {
@@ -66,12 +78,19 @@
     "installDetection": {
       "type": "object",
       "description": "How the hub checks whether this tool is already installed.",
-      "required": ["method"],
+      "required": [
+        "method"
+      ],
       "additionalProperties": false,
       "properties": {
         "method": {
           "type": "string",
-          "enum": ["file_exists", "folder_exists", "registry_check", "custom"]
+          "enum": [
+            "file_exists",
+            "folder_exists",
+            "registry_check",
+            "custom"
+          ]
         },
         "relativePath": {
           "type": "string",
@@ -79,13 +98,19 @@
         },
         "absolutePath": {
           "oneOf": [
-            { "type": "string" },
+            {
+              "type": "string"
+            },
             {
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "windows": { "type": "string" },
-                "mac": { "type": "string" }
+                "windows": {
+                  "type": "string"
+                },
+                "mac": {
+                  "type": "string"
+                }
               }
             }
           ]
@@ -103,18 +128,59 @@
     "appId": {
       "type": "string",
       "description": "Which host adapter handles this tool.",
-      "enum": ["aftereffects", "cinema4d", "houdini", "photoshop", "illustrator", "blender", "figma", "os"]
+      "enum": [
+        "aftereffects",
+        "cinema4d",
+        "houdini",
+        "figma",
+        "os",
+        "photoshop",
+        "illustrator",
+        "blender",
+        "unreal",
+        "unity",
+        "cavalry",
+        "premiere",
+        "zbrush",
+        "touchdesigner"
+      ]
+    },
+    "host": {
+      "type": "string",
+      "description": "host_tool only — host adapter id.",
+      "enum": [
+        "photoshop",
+        "illustrator",
+        "blender",
+        "unreal",
+        "unity",
+        "cavalry",
+        "premiere",
+        "zbrush",
+        "touchdesigner"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "description": "host_tool only — install target on that host (e.g. plugins, scripts). See docs/HOSTS.md."
     },
     "files": {
       "type": "array",
       "description": "Explicit file copy list for copyFiles strategy.",
       "items": {
         "type": "object",
-        "required": ["source", "destination"],
+        "required": [
+          "source",
+          "destination"
+        ],
         "additionalProperties": false,
         "properties": {
-          "source": { "type": "string" },
-          "destination": { "type": "string" }
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
         }
       }
     },
@@ -125,21 +191,46 @@
       "properties": {
         "windows": {
           "type": "object",
-          "required": ["type", "path"],
+          "required": [
+            "type",
+            "path"
+          ],
           "additionalProperties": false,
           "properties": {
-            "type": { "type": "string", "enum": ["bat", "ps1", "exe"] },
-            "path": { "type": "string" },
-            "requiresAdmin": { "type": "boolean" }
+            "type": {
+              "type": "string",
+              "enum": [
+                "bat",
+                "ps1",
+                "exe"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "requiresAdmin": {
+              "type": "boolean"
+            }
           }
         },
         "mac": {
           "type": "object",
-          "required": ["type", "path"],
+          "required": [
+            "type",
+            "path"
+          ],
           "additionalProperties": false,
           "properties": {
-            "type": { "type": "string", "enum": ["command", "sh"] },
-            "path": { "type": "string" }
+            "type": {
+              "type": "string",
+              "enum": [
+                "command",
+                "sh"
+              ]
+            },
+            "path": {
+              "type": "string"
+            }
           }
         }
       }
@@ -167,14 +258,20 @@
       "description": "bundle only — flat directory to copy the bundle into.",
       "additionalProperties": false,
       "properties": {
-        "mac": { "type": "string" },
-        "windows": { "type": "string" }
+        "mac": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "string"
+        }
       }
     },
     "preserveOnUpdate": {
       "type": "array",
       "description": "bundle only — path prefixes to skip when copying an update.",
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
     "requires": {
       "type": "object",
@@ -192,8 +289,12 @@
       "description": "bundle only — script to run after fresh install.",
       "additionalProperties": false,
       "properties": {
-        "mac": { "type": "string" },
-        "windows": { "type": "string" }
+        "mac": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "string"
+        }
       }
     },
     "postUpdate": {
@@ -201,8 +302,12 @@
       "description": "bundle only — script to run after an in-place update.",
       "additionalProperties": false,
       "properties": {
-        "mac": { "type": "string" },
-        "windows": { "type": "string" }
+        "mac": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "string"
+        }
       }
     },
     "preUninstall": {
@@ -210,9 +315,29 @@
       "description": "bundle only — script to run before uninstall.",
       "additionalProperties": false,
       "properties": {
-        "mac": { "type": "string" },
-        "windows": { "type": "string" }
+        "mac": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "string"
+        }
       }
     }
+  },
+  "if": {
+    "properties": {
+      "toolType": {
+        "const": "host_tool"
+      }
+    },
+    "required": [
+      "toolType"
+    ]
+  },
+  "then": {
+    "required": [
+      "host",
+      "target"
+    ]
   }
 }

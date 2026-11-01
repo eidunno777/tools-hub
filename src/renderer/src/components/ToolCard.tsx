@@ -261,10 +261,10 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             <button
               onClick={() => window.api.openUrl(RELEASES_URL)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
-              title={`Requires Tools Manager v${tool.minManagerVersion}`}
+              title={`Requires Tools Hub v${tool.minManagerVersion}`}
             >
               <ArrowUpCircle size={10} />
-              <span>Update Tools Manager to install</span>
+              <span>Update Tools Hub to install</span>
               <ExternalLink size={10} />
             </button>
           ) : isExternal ? (
@@ -379,17 +379,17 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           <button
             onClick={() => window.api.openUrl(RELEASES_URL)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
-            title={`Requires Tools Manager v${tool.minManagerVersion}`}
+            title={`Requires Tools Hub v${tool.minManagerVersion}`}
           >
             <ArrowUpCircle size={10} />
-            <span>Update Tools Manager to install</span>
+            <span>Update Tools Hub to install</span>
             <ExternalLink size={10} />
           </button>
         </div>
       ) : (
         <div className="mt-2 ml-14">
           <p className="text-xs text-amber-400/60">
-            No {appDisplayName(tool.appId)} installation found
+            No {appDisplayName(tool)} installation found
           </p>
         </div>
       )}

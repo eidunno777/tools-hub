@@ -7,7 +7,14 @@ import { OsAdapter } from './os'
 import { PhotoshopAdapter } from './photoshop'
 import { IllustratorAdapter } from './illustrator'
 import { BlenderAdapter } from './blender'
-import type { ToolType } from '../../shared/types'
+import { UnrealAdapter } from './unreal'
+import { UnityAdapter } from './unity'
+import { CavalryAdapter } from './cavalry'
+import { PremiereAdapter } from './premiere'
+import { ZBrushAdapter } from './zbrush'
+import { TouchDesignerAdapter } from './touchdesigner'
+import { isAbsolute } from 'path'
+import type { AppVersion, ToolType } from '../../shared/types'
 
 // ─── Adapter registry ─────────────────────────────────────────────────────────
 
@@ -19,8 +26,62 @@ const ADAPTERS: HostAdapter[] = [
   PhotoshopAdapter,
   IllustratorAdapter,
   BlenderAdapter,
+  UnrealAdapter,
+  UnityAdapter,
+  CavalryAdapter,
+  PremiereAdapter,
+  ZBrushAdapter,
+  TouchDesignerAdapter,
   OsAdapter,
 ]
+
+/** Hosts still served by the legacy detector in app-detector.ts. */
+const LEGACY_HOSTS = new Set(['aftereffects', 'cinema4d', 'houdini', 'figma', 'os'])
+
+/** Detect every adapter-driven host (everything except the legacy ones). */
+export async function detectGenericHosts(
+  overrides: Record<string, string> = {}
+): Promise<Record<string, AppVersion[]>> {
+  const out: Record<string, AppVersion[]> = {}
+  await Promise.all(
+    ADAPTERS.filter((a) => !LEGACY_HOSTS.has(a.id)).map(async (a) => {
+      try {
+        const installs = await a.detect(overrides)
+        out[a.id] = installs.map((i) => ({
+          name: `${a.displayName} ${i.version}`,
+          year: i.version,
+          path: i.installPath,
+        }))
+      } catch {
+        out[a.id] = []
+      }
+    })
+  )
+  return out
+}
+
+/** Version label used as the install-ledger key for host_tool installs ('' for user-level). */
+export function hostVersionLabel(appPath?: string): string {
+  return appPath?.match(/(\d{4}(?:\.\d+)*|\d+\.\d+(?:\.\d+)?)/)?.[1] ?? ''
+}
+
+/**
+ * Resolve the install directory for a `host_tool`. `appPath` is the selected
+ * host version's install path (omit for user-level targets). Returns null if
+ * the host/target is unknown or needs a version that wasn't supplied.
+ */
+export function resolveHostToolDir(host: string, target: string, appPath?: string): string | null {
+  const adapter = ADAPTER_MAP.get(host)
+  if (!adapter) return null
+  const version = hostVersionLabel(appPath)
+  const dir = adapter.resolveTarget(target, { version, installPath: appPath ?? '' })
+  return dir && isAbsolute(dir) ? dir : null
+}
+
+/** True when the target lives inside a specific host version (vs. user-level). */
+export function hostTargetNeedsVersion(host: string, target: string): boolean {
+  return resolveHostToolDir(host, target) === null
+}
 
 const ADAPTER_MAP = new Map<string, HostAdapter>(
   ADAPTERS.map((a) => [a.id, a])

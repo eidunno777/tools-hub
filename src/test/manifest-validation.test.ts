@@ -66,6 +66,14 @@ describe('tool.manifest.v1 schema', () => {
     expect(validate({ ...VALID_MANIFEST, id: 'My Script' })).toBe(false)
   })
 
+  it('accepts host_tool with host + target and requires both', () => {
+    const m = { ...VALID_MANIFEST, toolType: 'host_tool', host: 'zbrush', target: 'plugins' }
+    expect(validate(m)).toBe(true)
+    const { target: _t, ...noTarget } = m
+    expect(validate(noTarget)).toBe(false)
+    expect(validate({ ...m, host: 'notahost' })).toBe(false)
+  })
+
   it('accepts optional fields', () => {
     expect(validate({ ...VALID_MANIFEST, isScriptUIPanel: true, minManagerVersion: '1.0.0' })).toBe(true)
   })

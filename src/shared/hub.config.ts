@@ -6,7 +6,7 @@
  */
 export const HubConfig = {
   /** Human-readable product name shown in the UI and window title. */
-  productName: 'EWL Tools Manager',
+  productName: 'Tools Hub',
 
   /** Electron appId used for packaging and system notifications. */
   appId: 'com.ewl.tools',
@@ -15,7 +15,7 @@ export const HubConfig = {
    * GitHub "<owner>/<repo>" that hosts release assets for self-update.
    * Releases must be in the format produced by the CI workflow.
    */
-  releasesRepo: 'eidunno777/ewl-tools-releases',
+  releasesRepo: 'eidunno777/tools-hub-releases',
 
   /**
    * Sub-folder inside os.tmpdir() used for downloaded installers and

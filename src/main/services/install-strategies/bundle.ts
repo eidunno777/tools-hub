@@ -297,7 +297,7 @@ function writeChannelFile(installRoot: string, tool: ToolManifest): void {
   // Always ewl-tools channel here — that's the strategy's whole identity.
   // updateUrl=null because the manager polls catalog.json instead of having
   // the install poll Drive itself; this stops in-app UpdateBanner from also
-  // popping when EWL Tools Manager's tool card would already show "Update".
+  // popping when Tools Hub's tool card would already show "Update".
   const payload = {
     channel: HubConfig.installChannelName,
     installedAt: new Date().toISOString(),

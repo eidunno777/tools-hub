@@ -1,11 +1,16 @@
 import type { AppVersion, DetectedApps, ToolManifest } from './types'
 
+type HostRef = Pick<ToolManifest, 'appId' | 'host'>
+
+/** Host id for a tool: explicit `host` (host_tool) wins over legacy `appId`. */
+function hostIdOf(tool: HostRef): string | undefined {
+  return tool.host ?? tool.appId
+}
+
 /** Detected host-app versions that a tool can be installed into. */
-export function appVersionsFor(
-  tool: Pick<ToolManifest, 'appId'>,
-  apps: DetectedApps
-): AppVersion[] {
-  switch (tool.appId) {
+export function appVersionsFor(tool: HostRef, apps: DetectedApps): AppVersion[] {
+  const id = hostIdOf(tool)
+  switch (id) {
     case 'aftereffects':
       return apps.afterEffects
     case 'cinema4d':
@@ -13,17 +18,26 @@ export function appVersionsFor(
     case 'houdini':
       return apps.houdini ?? []
     default:
-      return []
+      return (id && apps.hosts?.[id]) || []
   }
 }
 
-export function appDisplayName(appId: ToolManifest['appId']): string {
-  switch (appId) {
-    case 'aftereffects':
-      return 'After Effects'
-    case 'houdini':
-      return 'Houdini'
-    default:
-      return 'Cinema 4D'
-  }
+export const HOST_DISPLAY_NAMES: Record<string, string> = {
+  aftereffects: 'After Effects',
+  cinema4d: 'Cinema 4D',
+  houdini: 'Houdini',
+  photoshop: 'Photoshop',
+  illustrator: 'Illustrator',
+  blender: 'Blender',
+  unreal: 'Unreal Engine',
+  unity: 'Unity',
+  cavalry: 'Cavalry',
+  premiere: 'Premiere Pro',
+  zbrush: 'ZBrush',
+  touchdesigner: 'TouchDesigner',
+}
+
+export function appDisplayName(tool: HostRef | string | undefined): string {
+  const id = typeof tool === 'string' || tool === undefined ? tool : hostIdOf(tool)
+  return (id && HOST_DISPLAY_NAMES[id]) || id || 'host app'
 }

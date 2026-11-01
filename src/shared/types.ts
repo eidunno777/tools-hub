@@ -16,6 +16,8 @@ export type ToolType =
   /** Houdini package: folder copied to <prefs>/packages/<id>/ + a package json. */
   | 'houdini_package'
   | 'os_tool'
+  /** Generic: files are copied to the host adapter's resolveTarget(`target`). Needs `host` + `target`. */
+  | 'host_tool'
   /**
    * `bundle` — a manifest-tracked install bundle living at a flat
    * install root (e.g. ~/Applications/Motion Lab/). Used for
@@ -91,7 +93,11 @@ export interface ToolManifest {
   installDetection: InstallDetection
   icon: string
   requiresAppVersion?: boolean
-  appId?: 'aftereffects' | 'cinema4d' | 'houdini'
+  appId?: string
+  /** host_tool: host adapter id (e.g. 'unreal', 'zbrush'). */
+  host?: string
+  /** host_tool: logical target on that host (e.g. 'plugins', 'scripts'). */
+  target?: string
   files?: Array<{ source: string; destination: string }>
   platformInstaller?: PlatformInstaller
   openUrl?: string
@@ -100,7 +106,7 @@ export interface ToolManifest {
   /** Relative path within the shared tools directory (G: drive) */
   localSourcePath?: string
   /**
-   * Minimum Tools Manager semver required to install this tool. If the running
+   * Minimum Tools Hub semver required to install this tool. If the running
    * app version is lower, the card shows an upgrade prompt instead of Install.
    */
   minManagerVersion?: string
@@ -158,6 +164,8 @@ export interface DetectedApps {
   cinema4d: AppVersion[]
   /** `path` is the Houdini user pref dir (e.g. Documents/houdini21.0), the install target. */
   houdini: AppVersion[]
+  /** Versions for every other host adapter, keyed by adapter id. */
+  hosts?: Record<string, AppVersion[]>
   node?: { version: string } | null
 }
 

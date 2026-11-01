@@ -1,7 +1,7 @@
 /**
  * app-updater.ts
  *
- * Checks for a newer release in the public `eidunno777/ewl-tools-releases` GitHub
+ * Checks for a newer release in the public `eidunno777/tools-hub-releases` GitHub
  * repo and, when one is found, downloads and launches the installer.
  *
  * - Windows: downloads the NSIS .exe and spawns it, then quits the app.

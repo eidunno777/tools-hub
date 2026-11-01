@@ -7,6 +7,7 @@ import { expandPath } from './path-resolver'
 import { appVersionsFor } from '../../shared/app-versions'
 import { getLedgerEntry, getLedgerEntries } from './install-ledger'
 import { HubConfig } from '../../shared/hub.config'
+import { hostTargetNeedsVersion, hostVersionLabel, resolveHostToolDir } from '../hosts/registry'
 
 // ─── Semver helpers ───────────────────────────────────────────────────────────
 
@@ -150,6 +151,17 @@ export function checkInstallStatus(
     }
   }
 
+  // ── Adapter-driven host tools ─────────────────────────────────────────────
+  if (tool.toolType === 'host_tool') {
+    if (!tool.host || !tool.target) return 'not_installed'
+    if (!hostTargetNeedsVersion(tool.host, tool.target)) return checkHostToolAt(tool)
+    const versions = appVersionsFor(tool, detectedApps)
+    if (versions.length === 0) return 'not_installed'
+    const statuses = versions.map((v) => checkHostToolAt(tool, v.path))
+    if (statuses.some((s) => s === 'update_available')) return 'update_available'
+    return statuses.some((s) => s === 'installed') ? 'installed' : 'not_installed'
+  }
+
   // ── OS tools with absolute paths ──────────────────────────────────────────
   if (detection.absolutePath) {
     // Ledger fast path
@@ -194,11 +206,22 @@ export function checkInstallStatus(
   return 'not_installed'
 }
 
+/** Status of a host_tool at one host version (appPath omitted for user-level targets). */
+function checkHostToolAt(tool: ToolManifest, appPath?: string): InstallStatus {
+  const fromLedger = checkViaLedger(tool.id, tool.version, hostVersionLabel(appPath))
+  if (fromLedger !== null) return fromLedger
+  const rel = tool.installDetection.relativePath
+  const dir = tool.host && tool.target ? resolveHostToolDir(tool.host, tool.target, appPath) : null
+  if (!rel || !dir) return 'not_installed'
+  return existsSync(join(dir, rel)) ? 'installed' : 'not_installed'
+}
+
 export function checkToolInAppVersion(
   tool: ToolManifest,
   appPath: string,
   catalog?: Catalog
 ): InstallStatus {
+  if (tool.toolType === 'host_tool') return checkHostToolAt(tool, appPath)
   const relPath = tool.installDetection.relativePath
   if (!relPath) return 'not_installed'
 
@@ -302,6 +325,10 @@ export function getDetectionPathsForVersion(tool: ToolManifest, appPath: string)
       return getC4dUserScriptPaths(appPath).map((p) => join(p, relPath))
     case 'houdini_package':
       return [join(appPath, 'packages', relPath)]
+    case 'host_tool': {
+      const dir = tool.host && tool.target ? resolveHostToolDir(tool.host, tool.target, appPath || undefined) : null
+      return dir ? [join(dir, relPath)] : []
+    }
     default:
       return []
   }

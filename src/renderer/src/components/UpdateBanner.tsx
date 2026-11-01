@@ -54,7 +54,7 @@ export function UpdateBanner() {
       {phase === 'available' && (
         <>
           <span className="text-blue-300 font-medium shrink-0">
-            Tools Manager v{update!.version} available
+            Tools Hub v{update!.version} available
           </span>
           <button
             onClick={handleUpdate}
@@ -94,7 +94,7 @@ export function UpdateBanner() {
         <>
           <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
           <span className="text-emerald-300">
-            DMG opened — drag EWL Tools Manager to Applications, then relaunch.
+            DMG opened — drag Tools Hub to Applications, then relaunch.
           </span>
           <button
             onClick={() => setDismissed(true)}

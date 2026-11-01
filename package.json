@@ -1,7 +1,7 @@
 {
   "name": "ewl-tools",
   "version": "1.0.1",
-  "description": "EWL tool installer",
+  "description": "Tools Hub: install and update creative tools across host apps",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -39,7 +39,7 @@
   },
   "build": {
     "appId": "com.ewl.tools",
-    "productName": "EWL Tools Manager",
+    "productName": "Tools Hub",
     "directories": {
       "output": "dist"
     },

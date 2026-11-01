@@ -5,6 +5,7 @@ import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
 import { detectApps } from './services/app-detector'
+import { detectGenericHosts } from './hosts/registry'
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
 import { loadSettings, saveSettings } from './services/settings-store'
@@ -24,6 +25,22 @@ const RESCAN_INTERVAL_MS = 5 * 60 * 1000
 
 let catalog: Catalog | null = null
 let detectedApps: DetectedApps | null = null
+let detectingApps: Promise<DetectedApps> | null = null
+
+/** Legacy AE/C4D/Houdini detection + every adapter-driven host, honouring Settings overrides. */
+async function ensureDetectedApps(): Promise<DetectedApps> {
+  if (detectedApps) return detectedApps
+  if (!detectingApps) {
+    const overrides = loadSettings().hostOverrides ?? {}
+    detectingApps = detectGenericHosts(overrides)
+      .then((hosts) => {
+        detectedApps = { ...detectApps(overrides), hosts }
+        return detectedApps
+      })
+      .finally(() => { detectingApps = null })
+  }
+  return detectingApps
+}
 let scanInFlight = false
 let rescanTimer: ReturnType<typeof setInterval> | null = null
 
@@ -267,12 +284,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('get-detected-apps', async () => {
     const t0 = Date.now()
-    if (!detectedApps) {
-      const settings = loadSettings()
-      detectedApps = detectApps(settings.hostOverrides)
-    }
+    const apps = await ensureDetectedApps()
     console.log(`[ipc] get-detected-apps: ${Date.now() - t0}ms`)
-    return detectedApps
+    return apps
   })
 
   ipcMain.handle('check-install-status', async (_, toolId: string) => {
@@ -280,8 +294,8 @@ export function registerIpcHandlers(): void {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!tool) return 'not_installed'
-    if (!detectedApps) detectedApps = detectApps()
-    const result = checkInstallStatus(tool, detectedApps, cat)
+    const apps = await ensureDetectedApps()
+    const result = checkInstallStatus(tool, apps, cat)
     console.log(`[ipc] check-install-status(${toolId}): ${Date.now() - t0}ms => ${result}`)
     return result
   })
@@ -291,8 +305,8 @@ export function registerIpcHandlers(): void {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!tool) return {}
-    if (!detectedApps) detectedApps = detectApps()
-    const result = checkPerVersionStatus(tool, detectedApps, cat)
+    const apps = await ensureDetectedApps()
+    const result = checkPerVersionStatus(tool, apps, cat)
     console.log(`[ipc] check-per-version-status(${toolId}): ${Date.now() - t0}ms`)
     return result
   })

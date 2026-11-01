@@ -1,6 +1,6 @@
-# EWL Tools Manager (Tools Hub)
+# Tools Hub
 
-Electron app that installs and updates creative tools (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Figma, OS tools) from one or more tool sources.
+Electron app that installs and updates creative tools (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, OS tools) from one or more tool sources.
 
 ## Quick start
 
@@ -41,7 +41,7 @@ GitHub sources default to **untrusted**; folder sources to **trusted**. Installi
 
 ## Releases & self-update
 
-The app checks [`eidunno777/ewl-tools-releases`](https://github.com/eidunno777/ewl-tools-releases) on launch. Cut a release with:
+The app checks [`eidunno777/tools-hub-releases`](https://github.com/eidunno777/tools-hub-releases) on launch. Cut a release with:
 
 ```bash
 npm version patch

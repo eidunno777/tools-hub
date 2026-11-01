@@ -1,8 +1,8 @@
-# Tools Manager for Artists
+# Tools Hub for Artists
 
 Two things in one:
 
-1. **An installer.** One app for all your scripts, plugins and presets. Click **Install** and files land in the right folder for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender or Figma. New versions show an **Update** button.
+1. **An installer.** One app for all your scripts, plugins and presets. Click **Install** and files land in the right folder for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner or Figma. New versions show an **Update** button.
 2. **A template for vibe-coding tools.** Describe a tool to the AI, and the **new-hub-tool skill** builds it and puts it in your shared tools folder. It shows up in the app, and your team gets it automatically, on any machine.
 
 ## Make a tool (the skill)
@@ -18,7 +18,7 @@ The AI will:
 2. Write the script in its own folder.
 3. Write the `tool.manifest.json` that makes it installable.
 
-Then open the manager, press **Rescan**, and install it. Test it, and ask the AI for tweaks in plain language.
+Then open Tools Hub, press **Rescan**, and install it. Test it, and ask the AI for tweaks in plain language.
 
 **To update a tool:** ask the AI to change it. The skill bumps the version, and everyone sees **Update**.
 
