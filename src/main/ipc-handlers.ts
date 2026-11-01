@@ -333,7 +333,24 @@ export function registerIpcHandlers(): void {
       if (response === 1) return { success: false, error: 'Cancelled by user' }
     }
 
-    return installTool(tool, appPath, window, cat)
+    // Resolve files through the source this tool came from (Settings-linked
+    // folders, GitHub, or the legacy default). The bundled catalog no longer
+    // carries toolsBasePath, so the old lookup can't find anything.
+    const configs = loadSettings().sources.filter((s) => s.enabled)
+    const candidates = configs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
+    const legacy = buildLegacySource()
+    if (legacy) candidates.push(legacy)
+    const ordered = [
+      ...candidates.filter((s) => s.id === tool._sourceId),
+      ...candidates.filter((s) => s.id !== tool._sourceId)
+    ]
+    let resolvedSource: string | null = null
+    for (const src of ordered) {
+      resolvedSource = await src.fetch(tool)
+      if (resolvedSource) break
+    }
+
+    return installTool(tool, appPath, window, cat, resolvedSource)
   })
 
   ipcMain.handle('uninstall-tool', async (_, toolId: string, appPath?: string) => {

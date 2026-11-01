@@ -17,7 +17,7 @@ function detectHoudiniInstalls(): HostInstall[] {
     if (!existsSync(root)) continue
     try {
       for (const entry of readdirSync(root, { withFileTypes: true })) {
-        const m = entry.isDirectory() && entry.name.match(/^houdini(\d+\.\d+)$/i)
+        const m = entry.isDirectory() && entry.name.match(/^(?:houdini)?(\d+\.\d+)$/i)
         if (!m) continue
         const prefsPath = join(root, entry.name)
         found.push({

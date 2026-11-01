@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react'
+import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
 const HOST_LABELS: Record<string, string> = {
@@ -29,6 +29,7 @@ function slugify(path: string): string {
 export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
+  const [hostsOpen, setHostsOpen] = useState(false)
   const [addingRepo, setAddingRepo] = useState(false)
   const [repoInput, setRepoInput] = useState('')
   const [repoError, setRepoError] = useState<string | null>(null)
@@ -123,6 +124,8 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
       sources: settings.sources.map((s) => s.id === id ? { ...s, enabled: !s.enabled } : s),
     })
   }, [settings, persist])
+
+  const overrideCount = Object.values(settings?.hostOverrides ?? {}).filter(Boolean).length
 
   return (
     <div className="fixed inset-0 z-50 flex" onClick={onClose}>
@@ -286,12 +289,27 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
 
           {/* Host path overrides */}
           <section>
-            <div className="flex items-center gap-2 mb-3">
+            <button
+              onClick={() => setHostsOpen((v) => !v)}
+              aria-expanded={hostsOpen}
+              className="w-full flex items-center gap-2 mb-3 text-left group"
+            >
               <Cpu size={13} className="text-white/40" />
-              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
+              <h3 className="flex-1 text-xs font-semibold text-white/50 group-hover:text-white/70 uppercase tracking-wider transition-colors">
                 Host App Overrides
               </h3>
-            </div>
+              {overrideCount > 0 && (
+                <span className="text-[9px] px-1.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                  {overrideCount} set
+                </span>
+              )}
+              <ChevronDown
+                size={13}
+                className={`text-white/40 transition-transform ${hostsOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+            {hostsOpen && (
+            <>
             <p className="text-[10px] text-white/30 mb-3">
               Override the auto-detected install path for a host app.
               Leave blank to use auto-detection.
@@ -329,6 +347,8 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </div>
               ))}
             </div>
+            </>
+            )}
           </section>
         </div>
 

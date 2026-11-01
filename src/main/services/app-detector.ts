@@ -43,7 +43,7 @@ function detectHoudini(): AppVersion[] {
     if (!existsSync(root)) continue
     try {
       for (const entry of readdirSync(root, { withFileTypes: true })) {
-        const m = entry.isDirectory() && entry.name.match(/^houdini(\d+\.\d+)$/i)
+        const m = entry.isDirectory() && entry.name.match(/^(?:houdini)?(\d+\.\d+)$/i)
         if (!m) continue
         found.push({ name: `Houdini ${m[1]}`, year: m[1], path: join(root, entry.name) })
       }

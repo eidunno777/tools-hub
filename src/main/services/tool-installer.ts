@@ -74,7 +74,9 @@ export async function installTool(
   tool: ToolManifest,
   appPath: string | undefined,
   window: BrowserWindow,
-  catalog?: Catalog
+  catalog?: Catalog,
+  /** Local path already resolved via the tool's configured source (Settings). */
+  resolvedSource?: string | null
 ): Promise<InstallResult> {
   try {
     // Enforce minManagerVersion before touching the filesystem
@@ -96,7 +98,7 @@ export async function installTool(
     }
 
     // Try local source first (shared drive)
-    const localSource = catalog ? resolveLocalSource(tool, catalog) : null
+    const localSource = resolvedSource ?? (catalog ? resolveLocalSource(tool, catalog) : null)
 
     let installSource: string
 
