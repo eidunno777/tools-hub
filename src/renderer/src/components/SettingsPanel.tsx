@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ConnectAiSection } from './ConnectAiSection'
 import { SettingsAccordion } from './SettingsAccordion'
-import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle, Hammer, Bot } from 'lucide-react'
+import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle, Bot } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
@@ -20,7 +20,7 @@ const HOST_LABELS: Record<string, string> = {
   touchdesigner: 'TouchDesigner',
 }
 
-type SectionId = 'workspace' | 'ai' | 'sources' | 'warnings' | 'hosts'
+type SectionId = 'tools' | 'ai' | 'warnings' | 'hosts'
 
 interface Props {
   onClose: () => void
@@ -35,7 +35,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
   // Accordion: only one section open at a time; clicking the open one closes it.
-  const [openSection, setOpenSection] = useState<SectionId | null>('sources')
+  const [openSection, setOpenSection] = useState<SectionId | null>('tools')
   const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id))
   const [addingRepo, setAddingRepo] = useState(false)
   const [repoInput, setRepoInput] = useState('')
@@ -149,6 +149,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
     })
   }, [settings, persist])
 
+  const sharedSources = (settings?.sources ?? []).filter((s) => s.type !== 'workspace')
   const overrideCount = Object.values(settings?.hostOverrides ?? {}).filter(Boolean).length
 
   return (
@@ -173,16 +174,157 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-          {/* Workspace & publishing */}
           <SettingsAccordion
-            title="Workspace & Publishing"
-            icon={<Hammer size={13} className="text-white/40" />}
-            open={openSection === 'workspace'}
-            onToggle={() => toggleSection('workspace')}
+            title="Tools & Sources"
+            icon={<FolderOpen size={13} className="text-white/40" />}
+            open={openSection === 'tools'}
+            onToggle={() => toggleSection('tools')}
           >
-            <p className="text-[10px] text-white/30 mb-3">
-              Your private folder for tools you are making. Publish copies a tool to a shared folder and bumps its version.
+            <p className="text-[10px] text-white/30 mb-4">
+              Tools Hub installs tools from <span className="text-white/50">shared folders</span> and lets you build your own in a{' '}
+              <span className="text-white/50">workspace</span>.
             </p>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <p className="text-[11px] font-semibold text-white/60">Shared folders</p>
+                <div className="flex items-center gap-2">
+                <button
+                  onClick={addFolder}
+                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  <FolderOpen size={12} />
+                  Folder
+                </button>
+                <button
+                  onClick={() => { setAddingRepo((v) => !v); setRepoError(null) }}
+                  className="flex items-center gap-1 text-xs text-purple-400 hover:text-purple-300 transition-colors"
+                >
+                  <Github size={12} />
+                  GitHub
+                </button>
+                </div>
+              </div>
+              <p className="text-[10px] text-white/30 mb-3">
+                Where tools are installed from: Drive, Dropbox, a network share or a GitHub repo. Everyone using the same
+                folder sees the same tools.
+              </p>
+
+            {addingRepo && (
+              <div className="mb-3">
+                <div className="flex gap-2">
+                  <input
+                    autoFocus
+                    value={repoInput}
+                    onChange={(e) => { setRepoInput(e.target.value); setRepoError(null) }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') addGitHub()
+                      if (e.key === 'Escape') setAddingRepo(false)
+                    }}
+                    placeholder="owner/repo or GitHub URL"
+                    className="flex-1 min-w-0 rounded-md bg-white/[0.06] border border-white/10 px-2 py-1 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-purple-400/50"
+                  />
+                  <button
+                    onClick={addGitHub}
+                    className="rounded-md bg-purple-500/20 border border-purple-500/30 px-2 py-1 text-xs text-purple-300 hover:bg-purple-500/30 transition-colors"
+                  >
+                    Add
+                  </button>
+                </div>
+                {repoError && <p className="mt-1 text-[11px] text-red-400">{repoError}</p>}
+              </div>
+            )}
+
+            {settings === null && (
+              <p className="text-xs text-white/30">Loading…</p>
+            )}
+
+            {settings !== null && sharedSources.length === 0 && (
+              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
+                <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
+                <p className="text-xs text-white/30">No shared folders yet.</p>
+                <p className="text-xs text-white/20 mt-0.5">Add the folder your tools are shared from.</p>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {sharedSources.map((source) => (
+                <div
+                  key={source.id}
+                  className="flex items-start gap-2 rounded-lg bg-white/[0.04] border border-white/[0.06] p-3"
+                >
+                  {source.type === 'github'
+                    ? <Github size={14} className="mt-0.5 shrink-0 text-purple-400/70" />
+                    : <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
+                  }
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-medium text-white truncate">
+                        {source.label || source.path?.split(/[\\/]/).pop() || source.githubRepo}
+                      </p>
+                      {source.type === 'github' && (
+                        <span className="text-[9px] px-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                          GitHub
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-white/30 truncate mt-0.5">
+                      {source.type === 'github' ? source.githubRepo : source.path}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => toggleTrust(source.id)}
+                      title={source.trust === 'trusted' ? 'Trusted — click to untrust' : 'Untrusted — click to trust'}
+                      className={`transition-colors ${source.trust === 'trusted' ? 'text-emerald-400/70 hover:text-emerald-400' : 'text-amber-400/60 hover:text-amber-400'}`}
+                    >
+                      {source.trust === 'trusted' ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                    </button>
+                    <button
+                      onClick={() => toggleSource(source.id)}
+                      className={`transition-colors ${source.enabled ? 'text-blue-400 hover:text-blue-300' : 'text-white/20 hover:text-white/40'}`}
+                      title={source.enabled ? 'Disable' : 'Enable'}
+                    >
+                      {source.enabled ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
+                    </button>
+                    <button
+                      onClick={() => removeSource(source.id)}
+                      className="text-white/20 hover:text-red-400 transition-colors disabled:opacity-20 disabled:hover:text-white/20"
+                      title="Remove"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 space-y-1">
+              <label className="text-[10px] text-white/30">Publish to</label>
+              <p className="text-[10px] text-white/20">Which shared folder your workspace tools are copied to.</p>
+              <select
+                value={settings?.defaultPublishTarget ?? ''}
+                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
+                className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
+              >
+                <option value="">First shared folder</option>
+                {settings?.sources
+                  .filter((s) => s.type === 'folder')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label || s.path}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-white/[0.06]">
+              <p className="text-[11px] font-semibold text-white/60 mb-1">My workspace</p>
+              <p className="text-[10px] text-white/30 mb-3">
+                A private folder for tools you are making. Nothing is shared until you Publish, which copies the tool to a
+                shared folder above and bumps its version.
+              </p>
 
             <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
               <p className="text-[10px] text-white/30">Workspace folder</p>
@@ -234,22 +376,6 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               />
             </div>
 
-            <div className="mt-3 space-y-1">
-              <label className="text-[10px] text-white/30">Publish to</label>
-              <select
-                value={settings?.defaultPublishTarget ?? ''}
-                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
-                className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
-              >
-                <option value="">First shared folder</option>
-                {settings?.sources
-                  .filter((s) => s.type === 'folder')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label || s.path}
-                    </option>
-                  ))}
-              </select>
             </div>
           </SettingsAccordion>
 
@@ -260,137 +386,6 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             onToggle={() => toggleSection('ai')}
           >
             <ConnectAiSection />
-          </SettingsAccordion>
-
-          {/* Tool Sources */}
-          <SettingsAccordion
-            title="Tool Sources"
-            icon={<FolderOpen size={13} className="text-white/40" />}
-            open={openSection === 'sources'}
-            onToggle={() => toggleSection('sources')}
-            badge={
-              settings && settings.sources.length > 0 ? (
-                <span className="text-[9px] px-1.5 rounded bg-white/5 text-white/40 border border-white/10">
-                  {settings.sources.length}
-                </span>
-              ) : undefined
-            }
-          >
-            <div className="flex items-center justify-end mb-3">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={addFolder}
-                  className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
-                >
-                  <FolderOpen size={12} />
-                  Folder
-                </button>
-                <button
-                  onClick={() => { setAddingRepo((v) => !v); setRepoError(null) }}
-                  className="flex items-center gap-1 text-xs text-purple-400 hover:text-purple-300 transition-colors"
-                >
-                  <Github size={12} />
-                  GitHub
-                </button>
-              </div>
-            </div>
-
-            {addingRepo && (
-              <div className="mb-3">
-                <div className="flex gap-2">
-                  <input
-                    autoFocus
-                    value={repoInput}
-                    onChange={(e) => { setRepoInput(e.target.value); setRepoError(null) }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') addGitHub()
-                      if (e.key === 'Escape') setAddingRepo(false)
-                    }}
-                    placeholder="owner/repo or GitHub URL"
-                    className="flex-1 min-w-0 rounded-md bg-white/[0.06] border border-white/10 px-2 py-1 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-purple-400/50"
-                  />
-                  <button
-                    onClick={addGitHub}
-                    className="rounded-md bg-purple-500/20 border border-purple-500/30 px-2 py-1 text-xs text-purple-300 hover:bg-purple-500/30 transition-colors"
-                  >
-                    Add
-                  </button>
-                </div>
-                {repoError && <p className="mt-1 text-[11px] text-red-400">{repoError}</p>}
-              </div>
-            )}
-
-            {settings === null && (
-              <p className="text-xs text-white/30">Loading…</p>
-            )}
-
-            {settings !== null && settings.sources.length === 0 && (
-              <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
-                <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
-                <p className="text-xs text-white/30">No sources configured.</p>
-                <p className="text-xs text-white/20 mt-0.5">Add a folder to get started.</p>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {settings?.sources.map((source) => (
-                <div
-                  key={source.id}
-                  className="flex items-start gap-2 rounded-lg bg-white/[0.04] border border-white/[0.06] p-3"
-                >
-                  {source.type === 'github'
-                    ? <Github size={14} className="mt-0.5 shrink-0 text-purple-400/70" />
-                    : source.type === 'workspace'
-                      ? <Hammer size={14} className="mt-0.5 shrink-0 text-blue-300/70" />
-                      : <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
-                  }
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-xs font-medium text-white truncate">
-                        {source.label || source.path?.split(/[\\/]/).pop() || source.githubRepo}
-                      </p>
-                      {source.type === 'github' && (
-                        <span className="text-[9px] px-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                          GitHub
-                        </span>
-                      )}
-                      {source.type === 'workspace' && (
-                        <span className="text-[9px] px-1 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
-                          Workspace
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-white/30 truncate mt-0.5">
-                      {source.type === 'github' ? source.githubRepo : source.path}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => toggleTrust(source.id)}
-                      title={source.trust === 'trusted' ? 'Trusted — click to untrust' : 'Untrusted — click to trust'}
-                      className={`transition-colors ${source.trust === 'trusted' ? 'text-emerald-400/70 hover:text-emerald-400' : 'text-amber-400/60 hover:text-amber-400'}`}
-                    >
-                      {source.trust === 'trusted' ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                    </button>
-                    <button
-                      onClick={() => toggleSource(source.id)}
-                      className={`transition-colors ${source.enabled ? 'text-blue-400 hover:text-blue-300' : 'text-white/20 hover:text-white/40'}`}
-                      title={source.enabled ? 'Disable' : 'Enable'}
-                    >
-                      {source.enabled ? <ToggleRight size={16} /> : <ToggleLeft size={16} />}
-                    </button>
-                    <button
-                      onClick={() => removeSource(source.id)}
-                      disabled={source.type === 'workspace'}
-                      className="text-white/20 hover:text-red-400 transition-colors disabled:opacity-20 disabled:hover:text-white/20"
-                      title={source.type === 'workspace' ? 'Clear the workspace folder above to remove' : 'Remove'}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
           </SettingsAccordion>
 
           {/* Manifest validation warnings */}
