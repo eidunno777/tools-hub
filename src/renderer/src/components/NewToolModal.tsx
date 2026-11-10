@@ -96,7 +96,7 @@ export function NewToolModal({ onClose, onCreated }: Props) {
               >
                 <FolderOpen size={12} /> Open folder
               </button>
-              <CopyAiPromptButton hostId={hostId} toolName={created.manifest.name} />
+              <CopyAiPromptButton hostId={hostId} toolName={created.manifest.name} description={description} />
             </div>
           </div>
         ) : (
@@ -155,11 +155,11 @@ export function NewToolModal({ onClose, onCreated }: Props) {
             </div>
 
             <div>
-              <label className="text-[11px] text-white/40">Description (optional)</label>
+              <label className="text-[11px] text-white/40">What should it do? (optional)</label>
               <input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="What does it do?"
+                placeholder="e.g. Rename selected layers with a prefix"
                 className="mt-1.5 w-full rounded-md bg-white/[0.06] border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-blue-400/50"
               />
             </div>
@@ -170,7 +170,7 @@ export function NewToolModal({ onClose, onCreated }: Props) {
 
         <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-white/10">
           {!created && kind ? (
-            <CopyAiPromptButton hostId={hostId} toolName={name} subtle icon={<Sparkles size={11} />} />
+            <CopyAiPromptButton hostId={hostId} toolName={name} description={description} subtle icon={<Sparkles size={11} />} />
           ) : (
             <span />
           )}

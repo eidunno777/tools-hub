@@ -137,6 +137,7 @@ export interface ChatPromptOptions {
   /** Host only: the AI chooses the tool type from that host's kinds. */
   hostId?: string
   toolName?: string
+  description?: string
 }
 
 /** Self-contained prompt for chat-only AI apps (ChatGPT, Claude.ai) that can't read the workspace. */
@@ -159,7 +160,7 @@ export function buildChatPrompt(opts: ChatPromptOptions = {}): string {
 
 ${target}
 Tool name: ${name}
-What it should do: <describe your tool here>
+What it should do: ${opts.description?.trim() || '<describe your tool here>'}
 
 Output a downloadable .zip (or a complete file tree with every file's full contents) containing ONE folder named "${name}" with:
 - tool.manifest.json

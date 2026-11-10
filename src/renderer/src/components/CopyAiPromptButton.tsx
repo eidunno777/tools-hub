@@ -7,15 +7,16 @@ interface Props {
   kindKey?: string
   hostId?: string
   toolName?: string
+  description?: string
   subtle?: boolean
   icon?: ReactNode
 }
 
 /** Copies a self-contained prompt for chat-only AI apps (ChatGPT, Claude.ai). */
-export function CopyAiPromptButton({ kindKey, hostId, toolName, subtle, icon }: Props) {
+export function CopyAiPromptButton({ kindKey, hostId, toolName, description, subtle, icon }: Props) {
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(buildChatPrompt({ kindKey, hostId, toolName }))
+      await navigator.clipboard.writeText(buildChatPrompt({ kindKey, hostId, toolName, description }))
       toast.success('AI prompt copied. Paste it into ChatGPT or Claude, then drop the result onto Tools Hub.')
     } catch {
       toast.error('Could not copy to the clipboard')
