@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ConnectAiSection } from './ConnectAiSection'
 import { SettingsAccordion } from './SettingsAccordion'
-import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle, Bot } from 'lucide-react'
+import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, Users, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle, Bot } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
@@ -35,6 +35,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
   // Accordion: only one section open at a time; clicking the open one closes it.
+  const [sharedOpen, setSharedOpen] = useState(false)
   const [openSection, setOpenSection] = useState<SectionId | null>('tools')
   const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id))
   const [addingRepo, setAddingRepo] = useState(false)
@@ -180,14 +181,95 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             open={openSection === 'tools'}
             onToggle={() => toggleSection('tools')}
           >
-            <p className="text-[10px] text-white/30 mb-4">
-              Tools Hub installs tools from <span className="text-white/50">shared folders</span> and lets you build your own in a{' '}
-              <span className="text-white/50">workspace</span>.
-            </p>
+            <div>
+              <p className="text-xs font-semibold text-white/80 mb-1">My workspace</p>
+              <p className="text-[10px] text-white/30 mb-3">
+                Where your own tools live. Tools here can be installed straight into your apps and stay live-linked, so edits
+                show up right away. On two computers? Put this folder in Drive, Dropbox or OneDrive. Your tools stay private
+                unless you add a shared folder below and publish to it.
+              </p>
 
+            <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
+              <p className="text-[10px] text-white/30">Workspace folder</p>
+              <p className="text-xs text-white/70 break-all">
+                {settings?.workspacePath || <span className="text-white/30">Not set</span>}
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={async () => {
+                    const path = await window.api.openFolderDialog()
+                    if (path && settings) await persist({ ...settings, workspacePath: path })
+                  }}
+                  className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  {settings?.workspacePath ? 'Change…' : 'Choose…'}
+                </button>
+                {settings?.workspacePath && (
+                  <>
+                    <button
+                      onClick={() => window.api.openWorkspaceFolder()}
+                      className="text-xs text-white/40 hover:text-white/70 transition-colors"
+                    >
+                      Open
+                    </button>
+                    <button
+                      onClick={() => settings && persist({ ...settings, workspacePath: undefined })}
+                      className="text-xs text-white/30 hover:text-red-400 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1">
+              <label className="text-[10px] text-white/30">Author name</label>
+              <input
+                key={settings?.authorName ?? ''}
+                type="text"
+                placeholder="Your name"
+                defaultValue={settings?.authorName ?? ''}
+                onBlur={(e) => {
+                  if (!settings) return
+                  const v = e.target.value.trim()
+                  if (v !== (settings.authorName ?? '')) persist({ ...settings, authorName: v || undefined }, { rescan: false })
+                }}
+                className="w-full text-xs bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
+              />
+            </div>
+
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-white/[0.06]">
+              <button
+                onClick={() => setSharedOpen((v) => !v)}
+                aria-expanded={sharedOpen}
+                className="w-full flex items-center gap-2 text-left group"
+              >
+                <Users size={12} className="text-white/40" />
+                <span className="flex-1 text-[11px] font-semibold text-white/60 group-hover:text-white/80 transition-colors">
+                  Shared folders
+                </span>
+                <span className="text-[9px] text-white/30">{sharedSources.length > 0 ? sharedSources.length : 'Optional'}</span>
+                <ChevronDown size={12} className={`text-white/40 transition-transform ${sharedOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {!sharedOpen && (
+                <p className="mt-1 text-[10px] text-white/30 truncate">
+                  {sharedSources.length === 0
+                    ? 'Only needed to use or share tools with a team.'
+                    : sharedSources.map((s) => s.label || s.githubRepo || s.path).join(', ')}
+                </p>
+              )}
+              {sharedOpen && (
+                <div className="mt-3">
+                  <p className="text-[10px] text-white/30 mb-3">
+                    Add a folder or GitHub repo to use a team's tools or to share yours: Drive, Dropbox, a network share.
+                    Everyone using the same folder sees the same tools.
+                  </p>
             <div>
               <div className="flex items-center justify-between mb-1">
-                <p className="text-[11px] font-semibold text-white/60">Shared folders</p>
+                <span />
                 <div className="flex items-center gap-2">
                 <button
                   onClick={addFolder}
@@ -320,67 +402,9 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             </div>
             )}
             </div>
-
-            <div className="mt-5 pt-4 border-t border-white/[0.06]">
-              <p className="text-[11px] font-semibold text-white/60 mb-1">My workspace</p>
-              <p className="text-[10px] text-white/30 mb-3">
-                Where your own tools live. Tools here can be installed straight into your apps and stay live-linked, so edits
-                show up right away. On two computers? Put this folder in Drive, Dropbox or OneDrive. Add a shared folder above
-                only if you want to publish tools to other people.
-              </p>
-
-            <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
-              <p className="text-[10px] text-white/30">Workspace folder</p>
-              <p className="text-xs text-white/70 break-all">
-                {settings?.workspacePath || <span className="text-white/30">Not set</span>}
-              </p>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={async () => {
-                    const path = await window.api.openFolderDialog()
-                    if (path && settings) await persist({ ...settings, workspacePath: path })
-                  }}
-                  className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-                >
-                  {settings?.workspacePath ? 'Change…' : 'Choose…'}
-                </button>
-                {settings?.workspacePath && (
-                  <>
-                    <button
-                      onClick={() => window.api.openWorkspaceFolder()}
-                      className="text-xs text-white/40 hover:text-white/70 transition-colors"
-                    >
-                      Open
-                    </button>
-                    <button
-                      onClick={() => settings && persist({ ...settings, workspacePath: undefined })}
-                      className="text-xs text-white/30 hover:text-red-400 transition-colors"
-                    >
-                      Clear
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-1">
-              <label className="text-[10px] text-white/30">Author name</label>
-              <input
-                key={settings?.authorName ?? ''}
-                type="text"
-                placeholder="Your name"
-                defaultValue={settings?.authorName ?? ''}
-                onBlur={(e) => {
-                  if (!settings) return
-                  const v = e.target.value.trim()
-                  if (v !== (settings.authorName ?? '')) persist({ ...settings, authorName: v || undefined }, { rescan: false })
-                }}
-                className="w-full text-xs bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
-              />
-            </div>
-
-            </div>
-          </SettingsAccordion>
+                </div>
+              )}
+            </div>          </SettingsAccordion>
 
           <SettingsAccordion
             title="Connect AI apps"
