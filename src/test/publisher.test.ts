@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createIgnoreMatcher, DEFAULT_IGNORES, hashToolDir, listToolFiles } from '../main/services/tool-files'
@@ -12,7 +12,7 @@ import {
   diffToolDirs,
   type AuthoringContext,
 } from '../main/services/tool-publisher'
-import { getPublishRecord } from '../main/services/publish-state'
+import { getPublishRecord, savePublishRecord } from '../main/services/publish-state'
 import { bumpSemver, compareSemver } from '../shared/semver'
 
 let root: string
@@ -118,7 +118,26 @@ describe('publishTool', () => {
     const rec = getPublishRecord(state, 'cool-script')!
     expect(rec.hash).toBe(hashToolDir(t.toolDir))
     // No leftovers (tmp dirs, locks) in the shared folder.
-    expect(readdirSync(shared)).toEqual(['Cool Script'])
+    expect(readdirSync(shared)).toEqual(['Ae'])
+    expect(readdirSync(join(shared, 'Ae'))).toEqual(['Cool Script'])
+    expect(res.targetPath).toBe(join(shared, 'Ae', 'Cool Script'))
+  })
+
+  it('reuses an existing category folder regardless of case', () => {
+    const t = makeAeScript()
+    mkdirSync(join(shared, 'AE'))
+    const res = publishTool(ctx, { toolDir: t.toolDir, targetDir: shared, targetSourceId: 's', bump: 'patch' })
+    expect(res.ok).toBe(true)
+    expect(readdirSync(shared)).toEqual(['AE'])
+  })
+
+  it('moves a copy published loose at the top level into its category folder', () => {
+    const t = makeAeScript()
+    cpSync(t.toolDir, join(shared, 'Cool Script'), { recursive: true })
+    savePublishRecord(state, { toolId: 'cool-script', version: '1.0.0', hash: 'x', targetSourceId: 's', targetPath: join(shared, 'Cool Script'), publishedAt: '' })
+    const res = publishTool(ctx, { toolDir: t.toolDir, targetDir: shared, targetSourceId: 's', bump: 'patch' })
+    expect(res.ok).toBe(true)
+    expect(readdirSync(shared)).toEqual(['Ae'])
   })
 
   it('detects local edits via the content hash', () => {
@@ -182,8 +201,8 @@ describe('publishTool', () => {
 
   it('refuses a different tool occupying the same folder name', () => {
     const t = makeAeScript()
-    mkdirSync(join(shared, 'Cool Script'))
-    writeFileSync(join(shared, 'Cool Script', 'tool.manifest.json'), JSON.stringify({ id: 'someone-else', version: '1.0.0' }))
+    mkdirSync(join(shared, 'Ae', 'Cool Script'), { recursive: true })
+    writeFileSync(join(shared, 'Ae', 'Cool Script', 'tool.manifest.json'), JSON.stringify({ id: 'someone-else', version: '1.0.0' }))
     const res = publishTool(ctx, { toolDir: t.toolDir, targetDir: shared, targetSourceId: 's', bump: 'patch' })
     expect(res.ok).toBe(false)
     if (!res.ok) expect(res.code).toBe('id_clash')

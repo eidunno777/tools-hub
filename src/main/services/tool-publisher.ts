@@ -8,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from 'fs'
-import { basename, dirname, extname, join } from 'path'
+import { basename, dirname, extname, join, resolve } from 'path'
 import type { ToolManifest } from '../../shared/types'
 import { bumpSemver, compareSemver, type BumpKind } from '../../shared/semver'
 import {
@@ -246,6 +246,21 @@ export interface PublishOk {
   autofilled: string[]
 }
 
+/** Subfolder of the shared folder a tool belongs in, following its existing layout (Ae, C4D, OS, ...). */
+export function categoryFolder(targetDir: string, category: unknown): string {
+  const cat = typeof category === 'string' ? category.trim() : ''
+  if (!cat || cat.startsWith('.') || /[\\/:*?"<>|]/.test(cat)) return targetDir
+  try {
+    const hit = readdirSync(targetDir, { withFileTypes: true }).find(
+      (e) => e.isDirectory() && e.name.toLowerCase() === cat.toLowerCase() && !existsSync(join(targetDir, e.name, MANIFEST_FILE))
+    )
+    if (hit) return join(targetDir, hit.name)
+  } catch {
+    /* fall through to a new folder */
+  }
+  return join(targetDir, cat.charAt(0).toUpperCase() + cat.slice(1))
+}
+
 function lockPathFor(targetDir: string, folder: string): string {
   return join(targetDir, `.${folder}.publish.lock`)
 }
@@ -299,15 +314,17 @@ export function publishTool(ctx: AuthoringContext, opts: PublishOptions): Result
   const folder = basename(toolDir)
 
   const record = getPublishRecord(ctx.stateDir, toolId)
-  const dest =
-    record && record.targetSourceId === targetSourceId && dirname(record.targetPath) === targetDir
-      ? record.targetPath
-      : join(targetDir, folder)
+  const recorded = record && record.targetSourceId === targetSourceId ? record.targetPath : null
+  // Keep a copy that already lives in a subfolder where it is. New publishes, and copies a
+  // previous version dropped loose at the top level, go in the tool's category folder (Ae, C4D, ...).
+  const dest = recorded && resolve(dirname(recorded)) !== resolve(targetDir) ? recorded : join(categoryFolder(targetDir, raw.category), folder)
+  const legacy = recorded && resolve(recorded) !== resolve(dest) && resolve(dirname(recorded)) === resolve(targetDir) && existsSync(recorded) ? recorded : null
 
   // Conflict guard: a teammate may have published a newer version.
   const currentVersion = String(raw.version ?? '0.0.0')
-  if (existsSync(dest)) {
-    const theirs = readRawManifest(dest)
+  const existing = existsSync(dest) ? dest : legacy
+  if (existing) {
+    const theirs = readRawManifest(existing)
     if (theirs && theirs.id && theirs.id !== toolId) {
       return fail('id_clash', `"${folder}" in the shared folder is a different tool (id "${String(theirs.id)}").`)
     }
@@ -339,7 +356,9 @@ export function publishTool(ctx: AuthoringContext, opts: PublishOptions): Result
   try {
     writeRawManifest(toolDir, next)
     const fileCount = copyToolDir(toolDir, tmp)
+    mkdirSync(dirname(dest), { recursive: true })
     swapInto(tmp, dest)
+    if (legacy) rmSync(legacy, { recursive: true, force: true })
 
     savePublishRecord(ctx.stateDir, {
       toolId,
