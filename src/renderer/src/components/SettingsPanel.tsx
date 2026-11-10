@@ -184,9 +184,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             <div>
               <p className="text-xs font-semibold text-white/80 mb-1">My workspace</p>
               <p className="text-[10px] text-white/30 mb-3">
-                Where your own tools live. Tools here can be installed straight into your apps and stay live-linked, so edits
-                show up right away. On two computers? Put this folder in Drive, Dropbox or OneDrive. Your tools stay private
-                unless you add a shared folder below and publish to it.
+                Your tools live here, live-linked into your apps. Put it in a cloud-synced folder to use it on multiple computers.
               </p>
 
             <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
@@ -263,14 +261,12 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               )}
               {sharedOpen && (
                 <div className="mt-3">
-                  <p className="text-[10px] text-white/30 mb-3">
-                    Add a folder or GitHub repo to use a team's tools or to share yours: Drive, Dropbox, a network share.
-                    Everyone using the same folder sees the same tools.
-                  </p>
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <span />
-                <div className="flex items-center gap-2">
+              <p className="text-[10px] text-white/30 mb-2">
+                Use a team's tools, or share yours, via a synced folder or GitHub repo. Everyone on the same source sees the same tools.
+              </p>
+              <div className="flex items-center mb-3">
+                <div className="flex items-center gap-3">
                 <button
                   onClick={addFolder}
                   className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors"
@@ -287,10 +283,6 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </button>
                 </div>
               </div>
-              <p className="text-[10px] text-white/30 mb-3">
-                Optional. Add a folder only to share tools with other people or use a team's tools: Drive, Dropbox, a network
-                share or a GitHub repo. Everyone using the same folder sees the same tools.
-              </p>
 
             {addingRepo && (
               <div className="mb-3">
@@ -384,7 +376,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             {sharedSources.length > 0 && (
             <div className="mt-3 space-y-1">
               <label className="text-[10px] text-white/30">Publish to</label>
-              <p className="text-[10px] text-white/20">Which shared folder your workspace tools are copied to.</p>
+              <p className="text-[10px] text-white/20">Where Publish sends your workspace tools.</p>
               <select
                 value={settings?.defaultPublishTarget ?? ''}
                 onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
