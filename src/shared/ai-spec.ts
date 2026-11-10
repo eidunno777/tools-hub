@@ -8,7 +8,7 @@
  *
  * Pure (no node/electron imports) so the renderer can use it too.
  */
-import { TOOL_KINDS, buildManifestForKind, buildStarterFiles, getKind, kindsForHost, listKindHosts } from './tool-kinds'
+import { TOOL_KINDS, buildManifestForKind, buildStarterFiles, getKind, kindsForHost, listKindHosts, type ToolKind } from './tool-kinds'
 import { HubConfig } from './hub.config'
 
 const PLACEHOLDER = {
@@ -19,8 +19,8 @@ const PLACEHOLDER = {
 }
 
 /** Markdown table of every supported kind. Generated from TOOL_KINDS. */
-export function buildKindTable(): string {
-  const rows = TOOL_KINDS.map((k) => {
+export function buildKindTable(kinds: ToolKind[] = TOOL_KINDS): string {
+  const rows = kinds.map((k) => {
     const extra = Object.entries(k.manifest)
       .map(([key, v]) => `${key}: ${JSON.stringify(v)}`)
       .join(', ')
@@ -134,6 +134,8 @@ If the Tools Hub MCP server is connected, prefer its \`create_tool\`, \`validate
 
 export interface ChatPromptOptions {
   kindKey?: string
+  /** Host only: the AI chooses the tool type from that host's kinds. */
+  hostId?: string
   toolName?: string
 }
 
@@ -143,9 +145,15 @@ export function buildChatPrompt(opts: ChatPromptOptions = {}): string {
   const name = opts.toolName?.trim() || PLACEHOLDER.name
   const idSpec = { name, id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || PLACEHOLDER.id }
 
+  const hostKinds = !kind && opts.hostId ? kindsForHost(opts.hostId) : []
+  const hostLabel = hostKinds[0]?.hostLabel
   const target = kind
     ? `I want a tool for ${kind.hostLabel}: ${kind.label}. ${kind.summary}`
-    : `I want a tool for one of: ${hostSummary()}.`
+    : opts.hostId === 'os'
+      ? 'I want a tool for an app or workflow that has no preset. Describe the app and how the tool should be installed below; use the custom installer kind.'
+      : hostLabel
+        ? `I want a tool for ${hostLabel}. Choose whichever tool type below fits what I describe.`
+        : `I want a tool for one of: ${hostSummary()}.`
 
   return `You are helping me build a "tool" for ${HubConfig.productName}, a desktop app that installs scripts and plugins into creative apps.
 
@@ -164,6 +172,6 @@ Rules:
 
 ${MANIFEST_RULES}
 
-${kind ? buildKindExample(kind.key, idSpec) : `Available kinds:\n\n${buildKindTable()}`}
+${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}`}
 Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on how to test it.`
 }

@@ -255,7 +255,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               {!sharedOpen && (
                 <p className="mt-1 text-[10px] text-white/30 truncate">
                   {sharedSources.length === 0
-                    ? 'Only needed to use or share tools with a team.'
+                    ? 'Only needed to share tools with a team.'
                     : sharedSources.map((s) => s.label || s.githubRepo || s.path).join(', ')}
                 </p>
               )}
@@ -316,8 +316,8 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             {settings !== null && sharedSources.length === 0 && (
               <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
                 <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
-                <p className="text-xs text-white/30">No shared folders.</p>
-                <p className="text-xs text-white/20 mt-0.5">Only needed to use or share tools with a team.</p>
+                <p className="text-[11px] text-white/30">No shared folders</p>
+                <p className="text-[10px] text-white/20 mt-0.5 text-balance">Only needed to share tools with a team.</p>
               </div>
             )}
 

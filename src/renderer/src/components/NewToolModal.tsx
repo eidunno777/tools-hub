@@ -17,8 +17,9 @@ export function NewToolModal({ onClose, onCreated }: Props) {
   const hosts = useMemo(() => listKindHosts(), [])
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [hostId, setHostId] = useState(hosts[0]?.id ?? '')
-  const kinds = useMemo(() => kindsForHost(hostId), [hostId])
-  const [kindKey, setKindKey] = useState(kinds[0]?.key ?? '')
+  // The type is not asked for: the starter uses the host's default kind and the AI picks the right one.
+  const kind = useMemo(() => kindsForHost(hostId)[0], [hostId])
+  const kindKey = kind?.key ?? ''
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [busy, setBusy] = useState(false)
@@ -28,12 +29,6 @@ export function NewToolModal({ onClose, onCreated }: Props) {
   useEffect(() => {
     window.api.getSettings().then(setSettings)
   }, [])
-
-  useEffect(() => {
-    if (!kinds.some((k) => k.key === kindKey)) setKindKey(kinds[0]?.key ?? '')
-  }, [kinds, kindKey])
-
-  const kind = kinds.find((k) => k.key === kindKey)
 
   const chooseWorkspace = async () => {
     const path = await window.api.openFolderDialog()
@@ -101,7 +96,7 @@ export function NewToolModal({ onClose, onCreated }: Props) {
               >
                 <FolderOpen size={12} /> Open folder
               </button>
-              <CopyAiPromptButton kindKey={kindKey} toolName={created.manifest.name} />
+              <CopyAiPromptButton hostId={hostId} toolName={created.manifest.name} />
             </div>
           </div>
         ) : (
@@ -135,26 +130,11 @@ export function NewToolModal({ onClose, onCreated }: Props) {
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div>
-              <label className="text-[11px] text-white/40">Type</label>
-              <div className="mt-1.5 space-y-1.5">
-                {kinds.map((k) => (
-                  <button
-                    key={k.key}
-                    onClick={() => setKindKey(k.key)}
-                    className={`w-full text-left rounded-lg border px-3 py-2 transition-colors ${
-                      kindKey === k.key
-                        ? 'bg-blue-500/15 border-blue-500/40'
-                        : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    <p className="text-xs text-white/80">{k.label}</p>
-                    <p className="text-[10px] text-white/35 mt-0.5">{k.summary}</p>
-                  </button>
-                ))}
-              </div>
+              {kind && (
+                <p className="text-[10px] text-white/30 mt-2 text-balance">
+                  Starter: {kind.label}. Using AI? It picks the right type for what you describe.
+                </p>
+              )}
             </div>
 
             <div>
@@ -190,7 +170,7 @@ export function NewToolModal({ onClose, onCreated }: Props) {
 
         <div className="flex items-center justify-between gap-2 px-5 py-3 border-t border-white/10">
           {!created && kind ? (
-            <CopyAiPromptButton kindKey={kindKey} toolName={name} subtle icon={<Sparkles size={11} />} />
+            <CopyAiPromptButton hostId={hostId} toolName={name} subtle icon={<Sparkles size={11} />} />
           ) : (
             <span />
           )}

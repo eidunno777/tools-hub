@@ -45,7 +45,7 @@ Use the `Kind` column to choose. `{id}` stands for the manifest id.
 | `c4d-plugin` | Cinema 4D | `c4d_plugin` | appId: "cinema4d" | folder | file_exists `{id}/{id}.pyp` |
 | `houdini-package` | Houdini | `houdini_package` | appId: "houdini", folderName: "{id}" | folder | file_exists `{id}.json` |
 | `figma-plugin` | Figma | `figma_plugin` | openUrl: "https://www.figma.com/community/plugins" | folder | custom |
-| `os-installer` | OS / standalone | `os_tool` | platformInstaller: {"windows":{"type":"bat","path":"install.bat"},"mac":{"type":"sh","path":"install.sh"}} | folder | custom |
+| `os-installer` | Other | `os_tool` | platformInstaller: {"windows":{"type":"bat","path":"install.bat"},"mac":{"type":"sh","path":"install.sh"}} | folder | custom |
 | `photoshop-script` | Photoshop | `host_tool` | host: "photoshop", target: "scripts" | fileName `{id}.jsx` | file_exists `{id}.jsx` |
 | `photoshop-actions` | Photoshop | `host_tool` | host: "photoshop", target: "actions" | fileName `{id}.atn` | file_exists `{id}.atn` |
 | `photoshop-brushes` | Photoshop | `host_tool` | host: "photoshop", target: "brushes" | fileName `{id}.abr` | file_exists `{id}.abr` |
@@ -67,7 +67,7 @@ Paste the prompt below (or just link this page and say "follow this spec"), desc
 ```text
 You are helping me build a "tool" for Tools Hub, a desktop app that installs scripts and plugins into creative apps.
 
-I want a tool for one of: After Effects (ae-script, ae-panel, ae-cep, ae-preset, ae-template, ae-plugin); Cinema 4D (c4d-script, c4d-plugin); Houdini (houdini-package); Figma (figma-plugin); OS / standalone (os-installer); Photoshop (photoshop-script, photoshop-actions, photoshop-brushes, photoshop-patterns); Illustrator (illustrator-script); Blender (blender-addon); Unreal Engine (unreal-plugin, unreal-python); Unity (unity-package); Cavalry (cavalry-script); Premiere Pro (premiere-cep); ZBrush (zbrush-script); TouchDesigner (touchdesigner-palette).
+I want a tool for one of: After Effects (ae-script, ae-panel, ae-cep, ae-preset, ae-template, ae-plugin); Cinema 4D (c4d-script, c4d-plugin); Houdini (houdini-package); Figma (figma-plugin); Photoshop (photoshop-script, photoshop-actions, photoshop-brushes, photoshop-patterns); Illustrator (illustrator-script); Blender (blender-addon); Unreal Engine (unreal-plugin, unreal-python); Unity (unity-package); Cavalry (cavalry-script); Premiere Pro (premiere-cep); ZBrush (zbrush-script); TouchDesigner (touchdesigner-palette); Other (os-installer).
 Tool name: Example Tool
 What it should do: <describe your tool here>
 
@@ -108,7 +108,7 @@ Available kinds:
 | `c4d-plugin` | Cinema 4D | `c4d_plugin` | appId: "cinema4d" | folder | file_exists `{id}/{id}.pyp` |
 | `houdini-package` | Houdini | `houdini_package` | appId: "houdini", folderName: "{id}" | folder | file_exists `{id}.json` |
 | `figma-plugin` | Figma | `figma_plugin` | openUrl: "https://www.figma.com/community/plugins" | folder | custom |
-| `os-installer` | OS / standalone | `os_tool` | platformInstaller: {"windows":{"type":"bat","path":"install.bat"},"mac":{"type":"sh","path":"install.sh"}} | folder | custom |
+| `os-installer` | Other | `os_tool` | platformInstaller: {"windows":{"type":"bat","path":"install.bat"},"mac":{"type":"sh","path":"install.sh"}} | folder | custom |
 | `photoshop-script` | Photoshop | `host_tool` | host: "photoshop", target: "scripts" | fileName `{id}.jsx` | file_exists `{id}.jsx` |
 | `photoshop-actions` | Photoshop | `host_tool` | host: "photoshop", target: "actions" | fileName `{id}.atn` | file_exists `{id}.atn` |
 | `photoshop-brushes` | Photoshop | `host_tool` | host: "photoshop", target: "brushes" | fileName `{id}.abr` | file_exists `{id}.abr` |

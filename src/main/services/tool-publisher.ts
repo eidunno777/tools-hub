@@ -130,7 +130,7 @@ export function createTool(
   const kspec = {
     id,
     name,
-    description: spec.description?.trim() || `${name} for ${kind.hostLabel}.`,
+    description: spec.description?.trim() || (kind.hostId === 'os' ? `${name}.` : `${name} for ${kind.hostLabel}.`),
     author: ctx.authorName || 'Unknown',
   }
   const manifest = buildManifestForKind(kind, kspec)

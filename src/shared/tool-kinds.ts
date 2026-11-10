@@ -474,13 +474,13 @@ export const TOOL_KINDS: ToolKind[] = [
   // ── OS ──
   {
     hostId: 'os',
-    hostLabel: 'OS / standalone',
+    hostLabel: 'Other',
     category: 'os',
     icon: 'monitor',
     requiresAppVersion: false,
     key: 'os-installer',
-    label: 'Installer script (.bat / .sh)',
-    summary: 'Runs a platform installer script (bat/ps1/exe on Windows, sh/pkg on macOS).',
+    label: 'Custom installer script (.bat / .sh)',
+    summary: 'For anything without a preset (other apps, standalone or OS tools): runs an installer script that copies files wherever they need to go (bat/ps1/exe on Windows, sh/pkg on macOS).',
     toolType: 'os_tool',
     manifest: {
       platformInstaller: {
@@ -680,7 +680,8 @@ export function listKindHosts(): KindHost[] {
   for (const k of TOOL_KINDS) {
     if (!seen.has(k.hostId)) seen.set(k.hostId, { id: k.hostId, label: k.hostLabel, category: k.category })
   }
-  return Array.from(seen.values())
+  // os is the catch-all (shown as "Other"), so it goes last.
+  return Array.from(seen.values()).sort((a, b) => Number(a.id === 'os') - Number(b.id === 'os'))
 }
 
 export function kindsForHost(hostId: string): ToolKind[] {
