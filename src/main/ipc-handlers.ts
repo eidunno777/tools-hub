@@ -405,11 +405,17 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
+    // Author name and publish target don't affect what is scanned or detected.
+    const strip = (s: HubSettings): string =>
+      JSON.stringify({ ...s, authorName: undefined, defaultPublishTarget: undefined })
+    const affectsCatalog = strip(loadSettings()) !== strip(settings)
     saveSettings(settings)
     prepareWorkspace(settings.workspacePath)
-    // Invalidate catalog and detected-apps cache so changes take effect
-    catalog = null
-    detectedApps = null
+    if (affectsCatalog) {
+      // Invalidate catalog and detected-apps cache so changes take effect
+      catalog = null
+      detectedApps = null
+    }
     return loadSettings()
   })
 

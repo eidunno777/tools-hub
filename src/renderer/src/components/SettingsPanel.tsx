@@ -46,12 +46,12 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
     reload()
   }, [reload])
 
-  const persist = useCallback(async (updated: HubSettings) => {
+  const persist = useCallback(async (updated: HubSettings, opts: { rescan?: boolean } = {}) => {
     setSaving(true)
     try {
       const saved = await window.api.setSettings(updated)
       setSettings(saved)
-      onSourcesChanged()
+      if (opts.rescan !== false) onSourcesChanged()
     } finally {
       setSaving(false)
     }
@@ -224,7 +224,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 onBlur={(e) => {
                   if (!settings) return
                   const v = e.target.value.trim()
-                  if (v !== (settings.authorName ?? '')) persist({ ...settings, authorName: v || undefined })
+                  if (v !== (settings.authorName ?? '')) persist({ ...settings, authorName: v || undefined }, { rescan: false })
                 }}
                 className="w-full text-xs bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
               />
@@ -234,7 +234,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               <label className="text-[10px] text-white/30">Publish to</label>
               <select
                 value={settings?.defaultPublishTarget ?? ''}
-                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined })}
+                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
                 className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
               >
                 <option value="">First shared folder</option>
