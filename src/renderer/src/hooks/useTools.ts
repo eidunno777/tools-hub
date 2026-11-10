@@ -121,10 +121,20 @@ export function useTools() {
     const result = await window.api.installTool(toolId, appPath)
     if (!result.success) {
       toast.error(result.error || 'Install failed')
+      // Re-query per-version status so a failed install doesn't leave the
+      // version button stuck on "Installing...".
+      const versionStatus = (await window.api.checkPerVersionStatus(toolId)) as Record<string, InstallStatus>
       setToolStates((prev) =>
         prev.map((ts) =>
           ts.tool.id === toolId
-            ? { ...ts, installStatus: 'error' as InstallStatus, error: result.error }
+            ? {
+                ...ts,
+                installStatus: 'error' as InstallStatus,
+                error: result.error,
+                installProgress: undefined,
+                installMessage: undefined,
+                versionStatus: ts.tool.requiresAppVersion ? versionStatus : ts.versionStatus
+              }
             : ts
         )
       )

@@ -6,6 +6,7 @@ import type { ToolManifest, Catalog, DetectedApps, InstallStatus } from '../../s
 import { expandPath } from './path-resolver'
 import { appVersionsFor } from '../../shared/app-versions'
 import { getLedgerEntry, getLedgerEntries } from './install-ledger'
+import { resolveToolSourceDir } from './source-resolver'
 import { HubConfig } from '../../shared/hub.config'
 import { hostTargetNeedsVersion, hostVersionLabel, resolveHostToolDir } from '../hosts/registry'
 
@@ -61,20 +62,7 @@ function computeFileHash(filePath: string): string {
  * Falls back to HubConfig defaults when the catalog has no toolsBasePath.
  */
 function resolveSourcePath(tool: ToolManifest, catalog?: Catalog): string | null {
-  if (!tool.localSourcePath) return null
-
-  const rawBase =
-    catalog?.toolsBasePath
-      ? (process.platform === 'win32' ? catalog.toolsBasePath.windows : catalog.toolsBasePath.mac)
-      : (process.platform === 'win32'
-          ? HubConfig.defaultSourcePaths.windows
-          : HubConfig.defaultSourcePaths.mac)
-
-  const basePath = expandPath(rawBase)
-  if (!basePath) return null
-
-  const fullPath = join(basePath, tool.localSourcePath)
-  return existsSync(fullPath) ? fullPath : null
+  return resolveToolSourceDir(tool, catalog)
 }
 
 function isFile(p: string): boolean {
