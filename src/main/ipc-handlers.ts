@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'fs'
 import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
@@ -56,6 +56,34 @@ let lastScanAt = 0
  */
 let knownWorkspace: { path: string; ids: Set<string> } | null = null
 let autoInstallHook: ((toolId: string) => Promise<unknown>) | null = null
+
+let workspaceWatcher: FSWatcher | null = null
+let workspaceWatchPath = ''
+let workspaceDebounce: NodeJS.Timeout | null = null
+
+/** Rescan shortly after files change in the workspace (an AI agent writing a tool, a zip extracted, ...). */
+export function watchWorkspace(): void {
+  const path = loadSettings().workspacePath ?? ''
+  if (path === workspaceWatchPath && workspaceWatcher) return
+  workspaceWatcher?.close()
+  workspaceWatcher = null
+  workspaceWatchPath = path
+  if (!path || !existsSync(path)) return
+  try {
+    workspaceWatcher = watch(path, { recursive: true }, (_evt, file) => {
+      const f = String(file ?? '')
+      if (/(^|[\\/])(node_modules|\.git)([\\/]|$)/.test(f)) return
+      if (workspaceDebounce) clearTimeout(workspaceDebounce)
+      workspaceDebounce = setTimeout(() => triggerBackgroundScan(), 2500)
+    })
+    workspaceWatcher.on('error', () => {
+      workspaceWatcher?.close()
+      workspaceWatcher = null
+    })
+  } catch (err) {
+    console.warn('[workspace] Could not watch folder:', err)
+  }
+}
 
 function newWorkspaceToolIds(tools: ToolManifest[]): string[] {
   const path = loadSettings().workspacePath ?? ''
@@ -462,6 +490,7 @@ export function registerIpcHandlers(): void {
     const affectsCatalog = strip(loadSettings()) !== strip(settings)
     saveSettings(settings)
     prepareWorkspace(settings.workspacePath)
+    watchWorkspace()
     if (affectsCatalog) {
       // Invalidate catalog and detected-apps cache so changes take effect
       catalog = null
@@ -521,6 +550,8 @@ export function registerIpcHandlers(): void {
       }
     },
   })
+
+  watchWorkspace()
 
   // Pick up edits made in the workspace while the app was in the background.
   app.on('browser-window-focus', () => {

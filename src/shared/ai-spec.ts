@@ -54,7 +54,7 @@ const WORKFLOW_RULES = `## Workflow
 1. One folder per tool directly inside the workspace: \`<Workspace>/<Tool Name>/\`. The folder holds \`tool.manifest.json\` and the tool's files.
 2. Pick the matching kind from the table. Copy its manifest fields exactly. Do not invent \`toolType\` values.
 3. Validate the manifest against \`tool.manifest.schema.json\` (in the workspace root) when you can.
-4. Testing: if the Tools Hub MCP server is connected, call \`dev_install\` after \`validate_tool\` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, tell the user to click **Install** on the tool in Tools Hub. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
+4. Testing: if the Tools Hub MCP server is connected, call \`dev_install\` after \`validate_tool\` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
 5. Do not bump \`version\` by hand. Publish bumps it. Only change it if the user asks.
 6. Never edit other tools' folders, \`_examples/\`, or files outside the tool you were asked about.
 7. Never put secrets, \`node_modules/\`, \`.git/\` or build output in a tool folder. Publish skips them, but keep them out anyway.
@@ -106,7 +106,7 @@ This folder is a ${HubConfig.productName} workspace. Each subfolder is one tool 
 ${specBody()}
 ## Asking for a tool
 
-When the user asks for a new tool: choose the kind, create \`<Tool Name>/\` with \`tool.manifest.json\` and the payload files, then, if the MCP server is connected, call \`dev_install\` so it is ready to test in the host app (workspace tools are live-linked, so later edits show up immediately). Without MCP, tell the user to click **Install** in ${HubConfig.productName}. Starter examples are in \`_examples/\`.
+When the user asks for a new tool: choose the kind, create \`<Tool Name>/\` with \`tool.manifest.json\` and the payload files, then, if the MCP server is connected, call \`dev_install\` so it is ready to test in the host app (workspace tools are live-linked, so later edits show up immediately). Without MCP, leave the finished tool in the workspace: ${HubConfig.productName} notices new tools and installs them itself, so do not tell the user to click Install. Starter examples are in \`_examples/\`.
 `
 }
 
@@ -126,7 +126,7 @@ Follow \`AGENTS.md\` in the workspace root; it is the source of truth for the ma
 2. Pick the kind from the table in \`AGENTS.md\`. Starter files for each kind are in \`_examples/<kind>/\`.
 3. Create \`<Tool Name>/\` containing \`tool.manifest.json\` and the payload files. Copy the kind's manifest fields exactly.
 4. Check the manifest against \`tool.manifest.schema.json\`.
-5. Install it for testing: call \`dev_install\` when the MCP server is connected (workspace tools are live-linked); otherwise tell the user to click **Install** in Tools Hub. Publishing is optional and always the user's decision; do not push it on solo users.
+5. Install it for testing: call \`dev_install\` when the MCP server is connected (workspace tools are live-linked); otherwise leave the finished tool in the workspace: Tools Hub installs new tools itself, so do not tell the user to click Install. Publishing is optional and always the user's decision; do not push it on solo users.
 
 If the Tools Hub MCP server is connected, prefer its \`create_tool\`, \`validate_tool\` and \`dev_install\` tools.
 `

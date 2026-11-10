@@ -9,7 +9,7 @@ Tools Hub installs "tools" into creative apps. A tool is a folder with a `tool.m
 1. One folder per tool directly inside the workspace: `<Workspace>/<Tool Name>/`. The folder holds `tool.manifest.json` and the tool's files.
 2. Pick the matching kind from the table. Copy its manifest fields exactly. Do not invent `toolType` values.
 3. Validate the manifest against `tool.manifest.schema.json` (in the workspace root) when you can.
-4. Testing: if the Tools Hub MCP server is connected, call `dev_install` after `validate_tool` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, tell the user to click **Install** on the tool in Tools Hub. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
+4. Testing: if the Tools Hub MCP server is connected, call `dev_install` after `validate_tool` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
 5. Do not bump `version` by hand. Publish bumps it. Only change it if the user asks.
 6. Never edit other tools' folders, `_examples/`, or files outside the tool you were asked about.
 7. Never put secrets, `node_modules/`, `.git/` or build output in a tool folder. Publish skips them, but keep them out anyway.
