@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ConnectAiSection } from './ConnectAiSection'
-import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle, Hammer } from 'lucide-react'
+import { SettingsAccordion } from './SettingsAccordion'
+import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ShieldAlert, ShieldCheck, AlertTriangle, Hammer, Bot } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
@@ -19,6 +20,8 @@ const HOST_LABELS: Record<string, string> = {
   touchdesigner: 'TouchDesigner',
 }
 
+type SectionId = 'workspace' | 'ai' | 'sources' | 'warnings' | 'hosts'
+
 interface Props {
   onClose: () => void
   onSourcesChanged: () => void
@@ -31,7 +34,9 @@ function slugify(path: string): string {
 export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [saving, setSaving] = useState(false)
-  const [hostsOpen, setHostsOpen] = useState(false)
+  // Accordion: only one section open at a time; clicking the open one closes it.
+  const [openSection, setOpenSection] = useState<SectionId | null>('sources')
+  const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id))
   const [addingRepo, setAddingRepo] = useState(false)
   const [repoInput, setRepoInput] = useState('')
   const [repoError, setRepoError] = useState<string | null>(null)
@@ -167,15 +172,14 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {/* Workspace & publishing */}
-          <section>
-            <div className="flex items-center gap-2 mb-3">
-              <Hammer size={13} className="text-white/40" />
-              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
-                Workspace &amp; Publishing
-              </h3>
-            </div>
+          <SettingsAccordion
+            title="Workspace & Publishing"
+            icon={<Hammer size={13} className="text-white/40" />}
+            open={openSection === 'workspace'}
+            onToggle={() => toggleSection('workspace')}
+          >
             <p className="text-[10px] text-white/30 mb-3">
               Your private folder for tools you are making. Publish copies a tool to a shared folder and bumps its version.
             </p>
@@ -247,15 +251,32 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                   ))}
               </select>
             </div>
-          </section>
-          <ConnectAiSection />
+          </SettingsAccordion>
+
+          <SettingsAccordion
+            title="Connect AI apps"
+            icon={<Bot size={13} className="text-white/40" />}
+            open={openSection === 'ai'}
+            onToggle={() => toggleSection('ai')}
+          >
+            <ConnectAiSection />
+          </SettingsAccordion>
 
           {/* Tool Sources */}
-          <section>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
-                Tool Sources
-              </h3>
+          <SettingsAccordion
+            title="Tool Sources"
+            icon={<FolderOpen size={13} className="text-white/40" />}
+            open={openSection === 'sources'}
+            onToggle={() => toggleSection('sources')}
+            badge={
+              settings && settings.sources.length > 0 ? (
+                <span className="text-[9px] px-1.5 rounded bg-white/5 text-white/40 border border-white/10">
+                  {settings.sources.length}
+                </span>
+              ) : undefined
+            }
+          >
+            <div className="flex items-center justify-end mb-3">
               <div className="flex items-center gap-2">
                 <button
                   onClick={addFolder}
@@ -370,17 +391,17 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </div>
               ))}
             </div>
-          </section>
+          </SettingsAccordion>
 
           {/* Manifest validation warnings */}
           {manifestErrors.length > 0 && (
-            <section>
-              <div className="flex items-center gap-2 mb-2">
-                <AlertTriangle size={13} className="text-amber-400/70" />
-                <h3 className="text-xs font-semibold text-amber-400/70 uppercase tracking-wider">
-                  Manifest Warnings ({manifestErrors.length})
-                </h3>
-              </div>
+            <SettingsAccordion
+              title={`Manifest Warnings (${manifestErrors.length})`}
+              tone="warn"
+              icon={<AlertTriangle size={13} className="text-amber-400/70" />}
+              open={openSection === 'warnings'}
+              onToggle={() => toggleSection('warnings')}
+            >
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
                 {manifestErrors.map((e, i) => (
                   <div key={i} className="rounded-md bg-amber-500/5 border border-amber-500/15 p-2">
@@ -402,32 +423,23 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                   </div>
                 ))}
               </div>
-            </section>
+            </SettingsAccordion>
           )}
 
           {/* Host path overrides */}
-          <section>
-            <button
-              onClick={() => setHostsOpen((v) => !v)}
-              aria-expanded={hostsOpen}
-              className="w-full flex items-center gap-2 mb-3 text-left group"
-            >
-              <Cpu size={13} className="text-white/40" />
-              <h3 className="flex-1 text-xs font-semibold text-white/50 group-hover:text-white/70 uppercase tracking-wider transition-colors">
-                Host App Overrides
-              </h3>
-              {overrideCount > 0 && (
+          <SettingsAccordion
+            title="Host App Overrides"
+            icon={<Cpu size={13} className="text-white/40" />}
+            open={openSection === 'hosts'}
+            onToggle={() => toggleSection('hosts')}
+            badge={
+              overrideCount > 0 ? (
                 <span className="text-[9px] px-1.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
                   {overrideCount} set
                 </span>
-              )}
-              <ChevronDown
-                size={13}
-                className={`text-white/40 transition-transform ${hostsOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-            {hostsOpen && (
-            <>
+              ) : undefined
+            }
+          >
             <p className="text-[10px] text-white/30 mb-3">
               Override the auto-detected install path for a host app.
               Leave blank to use auto-detection.
@@ -465,9 +477,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </div>
               ))}
             </div>
-            </>
-            )}
-          </section>
+          </SettingsAccordion>
         </div>
 
         {/* Footer */}

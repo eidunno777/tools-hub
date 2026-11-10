@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, Check, Copy } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import type { McpClientStatus, McpClientId } from '../../../shared/authoring-types'
 
 export function ConnectAiSection() {
@@ -32,11 +32,7 @@ export function ConnectAiSection() {
   }
 
   return (
-    <section>
-      <div className="flex items-center gap-2 mb-3">
-        <Bot size={13} className="text-white/40" />
-        <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">Connect AI apps</h3>
-      </div>
+    <div>
       <p className="text-[10px] text-white/30 mb-3">
         Lets AI assistants create, validate and test tools directly in your workspace. Publishing always asks for
         your confirmation here. Restart the AI app after connecting.
@@ -73,6 +69,6 @@ export function ConnectAiSection() {
         {copied ? <Check size={12} /> : <Copy size={12} />}
         {copied ? 'Copied' : 'Copy config for another app'}
       </button>
-    </section>
+    </div>
   )
 }
