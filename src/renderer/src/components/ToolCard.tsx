@@ -4,7 +4,7 @@ import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../.
 import { nodeSatisfies } from '../../../shared/node-version'
 import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
 import { HubConfig } from '../../../shared/hub.config'
-import { DraftBadge, LiveLinkBadge, ToolAuthoringBar } from './ToolAuthoringBar'
+import { DraftBadge, LiveLinkBadge, PublishButton } from './ToolAuthoringBar'
 
 const RELEASES_URL = `https://github.com/${HubConfig.releasesRepo}/releases/latest`
 
@@ -205,6 +205,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             </div>
             <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
           </div>
+          <PublishButton tool={tool} />
         </div>
 
         <div className="mt-3 ml-14">
@@ -288,7 +289,6 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             </button>
           )}
         </div>
-        <ToolAuthoringBar tool={tool} />
       </div>
     )
   }
@@ -340,6 +340,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             <span>Updates Available</span>
           </div>
         )}
+        <PublishButton tool={tool} />
       </div>
 
       {/* Version pills */}
@@ -399,7 +400,6 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           </p>
         </div>
       )}
-      <ToolAuthoringBar tool={tool} />
     </div>
   )
 }
