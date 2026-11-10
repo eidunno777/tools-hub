@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   # ─── Build on each OS ────────────────────────────────────────────────────────
   build:
@@ -51,7 +54,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p staging
-          find dist -maxdepth 1 -name "*.dmg" -exec cp {} staging/ \;
+          find dist -maxdepth 1 \( -name "*.dmg" -o -name "*.zip" \) -exec cp {} staging/ \;
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -60,7 +63,7 @@ jobs:
           path: staging/
           if-no-files-found: error
 
-  # ─── Publish to the public releases repo ─────────────────────────────────────
+  # ─── Publish to this repo's Releases ─────────────────────────────────────────
   release:
     needs: build
     runs-on: ubuntu-latest
@@ -78,15 +81,23 @@ jobs:
           name: mac-installer
           path: artifacts
 
-      - name: List artifacts
-        run: ls -lh artifacts/
+      # The in-app updater verifies each download against this file.
+      - name: Write checksums
+        working-directory: artifacts
+        run: |
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat SHA256SUMS.txt
+          ls -lh
 
-      - name: Publish release to tools-hub-releases
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          repository: eidunno777/tools-hub-releases
-          token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: ${{ github.ref_name }}
           name: Tools Hub ${{ github.ref_name }}
           generate_release_notes: true
+          body: |
+            **First run (builds are unsigned):** see [Installing](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md).
+            - macOS: open the app once, then System Settings → Privacy & Security → **Open Anyway**.
+            - Windows: SmartScreen → **More info** → **Run anyway**.
           files: artifacts/*

@@ -1,23 +1,38 @@
 /**
  * app-updater.ts
  *
- * Checks for a newer release in the public `eidunno777/tools-hub-releases` GitHub
- * repo and, when one is found, downloads and launches the installer.
+ * Checks the project's GitHub Releases for a newer version and installs it
+ * without needing a code-signing certificate.
  *
- * - Windows: downloads the NSIS .exe and spawns it, then quits the app.
- * - Mac:     downloads the .dmg and opens it with the system file handler (user
- *            drags to /Applications manually since the build is unsigned).
+ * - Windows: downloads the NSIS .exe, verifies its sha256 and runs it.
+ * - macOS:   downloads the .zip itself (so it is never quarantined), verifies
+ *            the sha256, unpacks with `ditto`, then a detached script swaps the
+ *            .app after this process exits and relaunches. If the app folder is
+ *            not writable it reveals the unpacked app instead.
+ *            Older releases that only ship a .dmg fall back to opening it.
  */
 
 import { app, shell } from 'electron'
-import { createWriteStream, existsSync, mkdirSync } from 'fs'
+import { createWriteStream, existsSync, mkdirSync, rmSync, readdirSync, writeFileSync, chmodSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { spawn } from 'child_process'
+import { spawn, execFile } from 'child_process'
+import { promisify } from 'util'
 import https from 'https'
 import http from 'http'
 import { HubConfig } from '../../shared/hub.config'
+import {
+  CHECKSUM_ASSET,
+  isNewerThan,
+  parseChecksums,
+  pickAsset,
+  verifySha256,
+  type ReleaseAsset,
+  type UpdateKind
+} from './update-utils'
+import { buildSwapScript, bundlePathFromExec, canSwapInPlace } from './mac-swap'
 
+const execFileAsync = promisify(execFile)
 const API_URL = `https://api.github.com/repos/${HubConfig.releasesRepo}/releases/latest`
 const CHECK_TIMEOUT_MS = 10_000
 
@@ -32,45 +47,33 @@ export interface UpdateInfo {
   releaseUrl: string
 }
 
-// ─── Semver helpers ───────────────────────────────────────────────────────────
-
-function parseSemver(v: string): [number, number, number] {
-  const m = v.replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/)
-  if (!m) return [0, 0, 0]
-  return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)]
-}
-
-function isNewerThan(available: string, current: string): boolean {
-  const [aMaj, aMin, aPat] = parseSemver(available)
-  const [cMaj, cMin, cPat] = parseSemver(current)
-  if (aMaj !== cMaj) return aMaj > cMaj
-  if (aMin !== cMin) return aMin > cMin
-  return aPat > cPat
-}
+/** Expected hashes for the URLs offered by the last check (kept in main, not sent to the renderer). */
+const expectedHashes = new Map<string, string>()
+/** Only URLs returned by checkForUpdate may be downloaded. */
+const offeredUrls = new Set<string>()
 
 // ─── HTTPS helpers ────────────────────────────────────────────────────────────
 
-function getJson(url: string): Promise<unknown> {
+const UA = (): string => `${HubConfig.tempFolderName}/${app.getVersion()}`
+
+function getText(url: string, redirects = 5): Promise<string> {
   return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
-      { headers: { 'User-Agent': `${HubConfig.tempFolderName}/${app.getVersion()}` } },
-      (res) => {
-        if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
-          getJson(res.headers.location).then(resolve).catch(reject)
-          return
-        }
-        let data = ''
-        res.on('data', (chunk: string) => (data += chunk))
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(data))
-          } catch {
-            reject(new Error('Failed to parse JSON response'))
-          }
-        })
+    const req = https.get(url, { headers: { 'User-Agent': UA() } }, (res) => {
+      if ([301, 302, 307, 308].includes(res.statusCode ?? 0) && res.headers.location) {
+        res.resume()
+        if (redirects <= 0) return reject(new Error('Too many redirects'))
+        getText(res.headers.location, redirects - 1).then(resolve).catch(reject)
+        return
       }
-    )
+      if (res.statusCode !== 200) {
+        res.resume()
+        return reject(new Error(`HTTP ${res.statusCode}`))
+      }
+      let data = ''
+      res.setEncoding('utf-8')
+      res.on('data', (chunk: string) => (data += chunk))
+      res.on('end', () => resolve(data))
+    })
     req.on('error', reject)
     req.setTimeout(CHECK_TIMEOUT_MS, () => {
       req.destroy()
@@ -79,28 +82,28 @@ function getJson(url: string): Promise<unknown> {
   })
 }
 
-function downloadFile(url: string, destPath: string): Promise<void> {
+function downloadFile(url: string, destPath: string, redirects = 5): Promise<void> {
   return new Promise((resolve, reject) => {
-    const follow = (location: string) => {
-      const protocol = location.startsWith('https') ? https : http
-      const file = createWriteStream(destPath)
-      protocol
-        .get(location, { headers: { 'User-Agent': `${HubConfig.tempFolderName}/${app.getVersion()}` } }, (res) => {
-          if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
-            file.close()
-            follow(res.headers.location)
-            return
-          }
-          res.pipe(file)
-          file.on('finish', () => file.close(() => resolve()))
-          file.on('error', reject)
-        })
-        .on('error', (err) => {
-          file.close()
-          reject(err)
-        })
-    }
-    follow(url)
+    const protocol = url.startsWith('https') ? https : http
+    protocol
+      .get(url, { headers: { 'User-Agent': UA() } }, (res) => {
+        if ([301, 302, 307, 308].includes(res.statusCode ?? 0) && res.headers.location) {
+          res.resume()
+          if (redirects <= 0) return reject(new Error('Too many redirects'))
+          downloadFile(res.headers.location, destPath, redirects - 1).then(resolve).catch(reject)
+          return
+        }
+        if (res.statusCode !== 200) {
+          res.resume()
+          return reject(new Error(`Download failed (HTTP ${res.statusCode})`))
+        }
+        const file = createWriteStream(destPath)
+        res.pipe(file)
+        file.on('finish', () => file.close(() => resolve()))
+        file.on('error', reject)
+        res.on('error', reject)
+      })
+      .on('error', reject)
   })
 }
 
@@ -113,24 +116,33 @@ function downloadFile(url: string, destPath: string): Promise<void> {
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
   try {
     const current = app.getVersion()
-    const data = (await getJson(API_URL)) as {
+    const data = JSON.parse(await getText(API_URL)) as {
       tag_name: string
       html_url: string
-      assets: Array<{ name: string; browser_download_url: string }>
+      assets: ReleaseAsset[]
     }
 
-    const tag = data.tag_name ?? ''
-    const version = tag.replace(/^v/, '')
+    const version = (data.tag_name ?? '').replace(/^v/, '')
     if (!isNewerThan(version, current)) return null
 
-    // Pick the asset for this platform
-    const ext = process.platform === 'win32' ? '.exe' : '.dmg'
-    const asset = data.assets?.find((a) => a.name.endsWith(ext))
-    if (!asset) return null
+    const picked = pickAsset(data.assets ?? [], process.platform, process.arch)
+    if (!picked) return null
 
+    // Checksums are optional for old releases but verified whenever published.
+    const sums = data.assets?.find((a) => a.name === CHECKSUM_ASSET)
+    if (sums) {
+      try {
+        const hash = parseChecksums(await getText(sums.browser_download_url)).get(picked.asset.name)
+        if (hash) expectedHashes.set(picked.asset.browser_download_url, hash)
+      } catch (err) {
+        console.warn('[updater] Could not read checksums:', err)
+      }
+    }
+
+    offeredUrls.add(picked.asset.browser_download_url)
     return {
       version,
-      downloadUrl: asset.browser_download_url,
+      downloadUrl: picked.asset.browser_download_url,
       releaseUrl: data.html_url
     }
   } catch (err) {
@@ -139,37 +151,76 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   }
 }
 
+function kindOfUrl(url: string): UpdateKind {
+  const path = url.split('?')[0].toLowerCase()
+  if (path.endsWith('.exe')) return 'exe'
+  if (path.endsWith('.zip')) return 'zip'
+  return 'dmg'
+}
+
+async function installMacZip(zipPath: string, tmpDir: string): Promise<{ success: boolean; error?: string }> {
+  const extractDir = join(tmpDir, `unpacked-${Date.now()}`)
+  mkdirSync(extractDir, { recursive: true })
+  await execFileAsync('ditto', ['-x', '-k', zipPath, extractDir])
+
+  const newApp = readdirSync(extractDir).find((n) => n.endsWith('.app'))
+  if (!newApp) throw new Error('The update did not contain an app.')
+  const newAppPath = join(extractDir, newApp)
+
+  const bundle = app.isPackaged ? bundlePathFromExec(app.getPath('exe')) : null
+  if (!bundle || !canSwapInPlace(bundle)) {
+    // Dev build, or an install location this user cannot write to.
+    shell.showItemInFolder(newAppPath)
+    return {
+      success: false,
+      error: bundle
+        ? `Tools Hub can't replace itself in ${bundle}. The new version was unpacked; drag it into Applications.`
+        : 'Updates are installed automatically only in packaged builds. The new version was unpacked for you.'
+    }
+  }
+
+  const script = join(tmpDir, 'swap-app.sh')
+  writeFileSync(script, buildSwapScript())
+  chmodSync(script, 0o755)
+  spawn('/bin/sh', [script, String(process.pid), bundle, newAppPath], { detached: true, stdio: 'ignore' }).unref()
+  setTimeout(() => app.quit(), 300)
+  return { success: true }
+}
+
 /**
- * Downloads the installer and launches it:
- * - Windows: spawns the NSIS .exe (requests elevation itself), then quits.
- * - Mac:     opens the .dmg with the system file handler so the user can drag
- *            to /Applications.
+ * Downloads the update, verifies its checksum and installs it.
+ * The renderer only supplies the URL returned by `checkForUpdate`.
  */
 export async function downloadAndInstallUpdate(
   downloadUrl: string,
   version: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const ext = process.platform === 'win32' ? '.exe' : '.dmg'
+    if (!offeredUrls.has(downloadUrl)) throw new Error('Unknown update. Check for updates again.')
+    const kind = kindOfUrl(downloadUrl)
     const tmpDir = join(tmpdir(), `${HubConfig.tempFolderName}-update`)
+    rmSync(tmpDir, { recursive: true, force: true })
     mkdirSync(tmpDir, { recursive: true })
-    const destPath = join(tmpDir, `${HubConfig.productName.replace(/\s+/g, '-')}-${version}${ext}`)
+    const destPath = join(tmpDir, `${HubConfig.productName.replace(/\s+/g, '-')}-${version}.${kind}`)
 
     console.log(`[updater] Downloading ${downloadUrl} → ${destPath}`)
     await downloadFile(downloadUrl, destPath)
-    console.log('[updater] Download complete')
-
     if (!existsSync(destPath)) throw new Error('Downloaded file not found')
 
-    if (process.platform === 'win32') {
+    const expected = expectedHashes.get(downloadUrl)
+    if (expected) await verifySha256(destPath, expected)
+    else console.warn('[updater] No published checksum for this release; skipping verification')
+
+    if (kind === 'exe') {
       // Spawn the NSIS installer and quit — the installer restarts the app.
       spawn(destPath, [], { detached: true, stdio: 'ignore' }).unref()
       setTimeout(() => app.quit(), 500)
-    } else {
-      // Open the DMG so the user can drag to Applications.
-      await shell.openPath(destPath)
+      return { success: true }
     }
+    if (kind === 'zip') return await installMacZip(destPath, tmpDir)
 
+    // Legacy .dmg release: let the user drag it to Applications.
+    await shell.openPath(destPath)
     return { success: true }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
