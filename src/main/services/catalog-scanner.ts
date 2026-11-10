@@ -8,16 +8,20 @@ import type { ToolManifest } from '../../shared/types'
 
 let _ajvValidate: ReturnType<InstanceType<typeof Ajv>['compile']> | null = null
 
+/** Locate the manifest JSON Schema in dev, unbundled (vitest) and packaged layouts. */
+export function findSchemaPath(): string {
+  const candidates = [
+    join(__dirname, '../../schema/tool.manifest.v1.json'), // dev bundle: out/main -> repo root
+    join(__dirname, '../../../schema/tool.manifest.v1.json'), // unbundled (vitest): src/main/services
+    join(process.resourcesPath ?? '', 'schema/tool.manifest.v1.json'), // packaged
+  ]
+  return candidates.find(existsSync) ?? candidates[0]
+}
+
 function getValidator() {
   if (_ajvValidate) return _ajvValidate
   try {
-    // Walk up candidate paths: works both in dev (out/main/...) and packaged (resources/schema/).
-    const candidates = [
-      join(__dirname, '../../../schema/tool.manifest.v1.json'), // dev: repo root
-      join(process.resourcesPath ?? '', 'schema/tool.manifest.v1.json'), // packaged
-    ]
-    const schemaPath = candidates.find(existsSync) ?? candidates[0]
-    const schema = JSON.parse(readFileSync(schemaPath, 'utf-8'))
+    const schema = JSON.parse(readFileSync(findSchemaPath(), 'utf-8'))
     const ajv = new Ajv({ allErrors: true, unknownFormats: 'ignore' })
     _ajvValidate = ajv.compile(schema)
   } catch {
@@ -25,6 +29,13 @@ function getValidator() {
     _ajvValidate = () => true
   }
   return _ajvValidate
+}
+
+/** Validate a manifest object against the JSON Schema. Returns human-readable errors (empty = valid). */
+export function validateManifest(raw: unknown): string[] {
+  const validate = getValidator()
+  if (validate(raw)) return []
+  return (validate.errors ?? []).map((e) => `${e.dataPath || '/'} ${e.message}`.trim())
 }
 
 export interface ManifestValidationError {
@@ -38,7 +49,8 @@ export function getManifestValidationErrors(): ManifestValidationError[] {
   return [..._validationErrors]
 }
 
-function clearValidationErrors(): void {
+/** Call once before a full multi-source scan so stale warnings are dropped. */
+export function clearValidationErrors(): void {
   _validationErrors.length = 0
 }
 
@@ -48,7 +60,7 @@ function clearValidationErrors(): void {
 //
 //   node_modules / .git: standard exclusions
 //   dist-install*      : per-arch install bundles for `toolType: bundle`
-//                        tools (e.g. Motion Lab). Mirrored on Drive and
+//                        tools (large app bundles). Mirrored on Drive and
 //                        contain thousands of files.
 //   _archive / _ai-context: local scratch dirs that occasionally end
 //                        up on the mirror.
@@ -59,7 +71,7 @@ const MAX_SCAN_DEPTH = 2
 // Tool manifests live at `<toolsBase>/<ToolName>/tool.manifest.json` —
 // depth 1. Capping the scan at depth 2 (one level of recursion beyond
 // the root) keeps Drive-streamed scans fast without missing any
-// real-world layout. Pre-Phase-2 this was 5, which caused VR-Art-Tools
+// real-world layout. Pre-Phase-2 this was 5, which caused large shared folders
 // to hang on "Loading tools…" for minutes against on-demand Drive.
 
 /**
@@ -98,9 +110,6 @@ export async function scanForManifests(
   depth = 0,
   maxDepth = MAX_SCAN_DEPTH
 ): Promise<ToolManifest[]> {
-  // Clear errors only on the root call (depth === 0)
-  if (depth === 0) clearValidationErrors()
-
   const manifests: ToolManifest[] = []
   if (!existsSync(dir) || depth > maxDepth) return manifests
 
@@ -120,7 +129,7 @@ export async function scanForManifests(
           _validationErrors.push({ path: manifestPath, errors })
           console.warn(`[hub] manifest validation warnings for ${manifestPath}:`, errors)
         }
-        manifests.push(normalizeManifest(raw))
+        manifests.push({ ...normalizeManifest(raw), _toolDir: dir })
         // A directory containing a manifest is itself a tool root —
         // there is no value in recursing further into it.
         return manifests
@@ -137,6 +146,7 @@ export async function scanForManifests(
         .filter((entry) => {
           if (!entry.isDirectory()) return false
           if (SKIP_DIR_NAMES.has(entry.name)) return false
+          if (entry.name.startsWith('_') || entry.name.startsWith('.')) return false
           if (SKIP_DIR_PREFIXES.some((p) => entry.name.startsWith(p))) return false
           return true
         })

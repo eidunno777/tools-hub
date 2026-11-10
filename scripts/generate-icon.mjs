@@ -2,7 +2,7 @@
 /**
  * generate-icon.mjs
  * 
- * Converts the EWL Tools Manager Logo SVG to PNG icon format
+ * Converts the Tools Hub logo SVG to PNG icon format
  * for use in electron-builder (taskbar, installer, etc).
  * 
  * Requires: sharp npm package
@@ -16,8 +16,8 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.dirname(__dirname);
 const logoDir = path.join(projectRoot, 'logo');
-const svgPath = path.join(logoDir, 'EWL Tools Manager Logo Rounded.svg');
-const pngPath = path.join(logoDir, 'EWL_Tools_Manager_Logo.png');
+const svgPath = path.join(logoDir, 'tools-hub-logo-rounded.svg');
+const pngPath = path.join(logoDir, 'tools-hub-icon.png');
 
 async function generateIcon() {
   try {

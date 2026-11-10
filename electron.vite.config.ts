@@ -9,7 +9,16 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        // Second entry: headless MCP server, run with ELECTRON_RUN_AS_NODE=1 (out/main/mcp-server.js).
+        input: {
+          index: resolve('src/main/index.ts'),
+          'mcp-server': resolve('src/mcp/server.ts')
+        }
+      }
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin()]

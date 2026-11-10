@@ -1,7 +1,9 @@
 {
-  "name": "ewl-tools",
+  "name": "tools-hub",
   "version": "1.0.1",
-  "description": "Tools Hub: install and update creative tools across host apps",
+  "description": "Tools Hub: install, share and update creative tools across host apps",
+  "license": "MIT",
+  "author": "Tools Hub contributors",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -10,10 +12,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "build-catalog": "tsx scripts/build-catalog.ts",
+    "build-ai-docs": "tsx scripts/build-ai-docs.ts",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
+    "ajv": "^6.12.6",
     "clsx": "^2.1.1",
     "lucide-react": "^0.460.0",
     "react": "^19.0.0",
@@ -38,7 +42,7 @@
     "vitest": "^5.0.5"
   },
   "build": {
-    "appId": "com.ewl.tools",
+    "appId": "com.toolshub.app",
     "productName": "Tools Hub",
     "directories": {
       "output": "dist"
@@ -61,19 +65,23 @@
         "to": "schema"
       }
     ],
+    "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "win": {
       "target": [
         "nsis"
       ],
-      "icon": "logo/EWL_Tools_Manager_Logo.png",
+      "icon": "logo/tools-hub-icon.png",
       "sign": null,
       "requestedExecutionLevel": "asInvoker"
     },
     "mac": {
       "target": [
-        "dmg"
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
       ],
-      "icon": "logo/EWL_Tools_Manager_Logo.png"
+      "identity": null,
+      "category": "public.app-category.graphics-design",
+      "icon": "logo/tools-hub-icon.png"
     }
   }
 }

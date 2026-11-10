@@ -9,7 +9,7 @@ const SKIP = new Set(['.git', '.githooks', '__pycache__', 'node_modules'])
  *
  * `packagesDir` is `<houdiniPrefs>/packages`. The tool folder is copied to
  * `packages/<folderName|id>/` and a package json named after
- * `installDetection.relativePath` (e.g. ewl_flow.json) is written next to
+ * `installDetection.relativePath` (e.g. my_tool.json) is written next to
  * it pointing HOUDINI_PATH at that folder. The json is also the
  * installed-detection marker.
  */

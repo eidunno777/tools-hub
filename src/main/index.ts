@@ -1,12 +1,13 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { registerIpcHandlers } from './ipc-handlers'
+import { migrateLegacyUserData } from './services/legacy-migration'
 import { HubConfig } from '../shared/hub.config'
 
 function getIconPath(): string {
   return app.isPackaged
-    ? join(process.resourcesPath, 'logo', 'EWL_Tools_Manager_Logo.png')
-    : join(app.getAppPath(), 'logo', 'EWL_Tools_Manager_Logo.png')
+    ? join(process.resourcesPath, 'logo', 'tools-hub-icon.png')
+    : join(app.getAppPath(), 'logo', 'tools-hub-icon.png')
 }
 
 function createWindow(): BrowserWindow {
@@ -76,6 +77,7 @@ function createWindow(): BrowserWindow {
 app.whenReady().then(() => {
   app.setAppUserModelId(HubConfig.appId)
 
+  migrateLegacyUserData()
   registerIpcHandlers()
   createWindow()
 

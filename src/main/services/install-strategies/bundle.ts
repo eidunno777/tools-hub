@@ -27,7 +27,7 @@ import { HubConfig } from '../../../shared/hub.config'
 /**
  * bundle.ts — install strategy for `toolType: "bundle"`.
  *
- * Handles full-app distributions like Motion Lab. The install root
+ * Handles full-app distributions like a standalone app. The install root
  * looks like a Git checkout (flat layout) and is tracked via
  * `.install-manifest.json` (sha256 per file) so updates can do a
  * minimal diff instead of nuking the directory.
@@ -38,7 +38,7 @@ import { HubConfig } from '../../../shared/hub.config'
  *
  * The bundle's own `scripts/install.command` (or `.cmd` on win) runs
  * last as `postInstall` — that script owns npm install + LaunchAgent
- * registration + native shim quarantine-strip, so VR-Art-Tools doesn't
+ * registration + native shim quarantine-strip, so the hub doesn't
  * have to know anything Motion-Lab-specific.
  */
 
@@ -77,9 +77,9 @@ function resolvePlatformPath(p: PlatformPath | undefined): string | null {
 }
 
 /**
- * Derive the per-arch target id used by the Motion Lab Phase-2 bundle
+ * Derive the per-arch target id used by the per-arch bundle
  * pipeline. Kept in sync intentionally with
- * `HzOS-Motion-System/scripts/build-install-bundle.mjs` which emits
+ * `the bundle build script` which emits
  * `dist-install-<target>/` directories named by this same convention.
  */
 function resolveTarget(): string {
@@ -88,7 +88,7 @@ function resolveTarget(): string {
   }
   if (process.platform === 'win32') return 'win-x64'
   throw new Error(
-    `Motion Lab does not support host platform ${process.platform}/${process.arch}. ` +
+    `This bundle does not support host platform ${process.platform}/${process.arch}. ` +
       `Run on macOS (arm64 or x64) or Windows (x64).`
   )
 }
@@ -108,7 +108,7 @@ function resolveTarget(): string {
  *      root. This is the layout produced when the post-commit Drive
  *      sync mirrors the repo root directly (no per-arch staging).
  *
- *   3. Per-arch layout (Motion Lab Phase 2 convention): the producer
+ *   3. Per-arch layout (per-arch convention): the producer
  *      emits `dist-install-<target>/` per arch (e.g.
  *      `dist-install-mac-arm64/`). `catalog.json` declares
  *      `localSourcePath` as the parent prefix; we append the right
@@ -239,7 +239,7 @@ function backupExisting(installRoot: string, oldVersion: string): string | null 
 }
 
 /**
- * Apply manifest-based file swap. See HzOS-Motion-System/scripts/
+ * Apply manifest-based file swap. See the bundle repo scripts/
  * apply-manifest-diff.mjs for the standalone equivalent — this
  * mirrors that logic in-process for the manager channel.
  */
@@ -294,7 +294,7 @@ function applyManifestDiff(
 
 function writeChannelFile(installRoot: string, tool: ToolManifest): void {
   const channelFile = join(installRoot, '.install-channel.json')
-  // Always ewl-tools channel here — that's the strategy's whole identity.
+  // Always the hub channel here — that's the strategy's whole identity.
   // updateUrl=null because the manager polls catalog.json instead of having
   // the install poll Drive itself; this stops in-app UpdateBanner from also
   // popping when Tools Hub's tool card would already show "Update".
@@ -365,8 +365,8 @@ export async function installBundle(ctx: InstallContext): Promise<void> {
 
   // 1. Resolve install root + sanity-check the source.
   //
-  //    For Motion Lab (Phase 2): catalog.json's `localSourcePath`
-  //    points at the parent dir (e.g. `HzOS-Motion-System/`), and we
+  //    For per-arch bundles: catalog.json's `localSourcePath`
+  //    points at the parent dir (e.g. `<bundle-repo>/`), and we
   //    derive the per-arch `dist-install-<target>/` subfolder here.
   //    For any other bundle tool whose `localSourcePath` already ends
   //    in `dist-install*`, the helper is a no-op (returns as-is).
@@ -431,9 +431,9 @@ export async function installBundle(ctx: InstallContext): Promise<void> {
   writeChannelFile(installRoot, tool)
 
   // 7. Run postInstall / postUpdate.
-  //    For Motion Lab Phase 2, this is `scripts/install.command` which
+  //    For per-arch bundles, this is `scripts/install.command` which
   //    handles npm install, LaunchAgent registration, macOS quarantine
-  //    strip on the pre-built `Motion Lab.app`, and shim presence
+  //    strip on the pre-built `.app`, and shim presence
   //    check. The legacy install-time `buildAppShim()` step was
   //    retired — the native shim now ships inside the bundle.
   const postRel = resolvePlatformPath(isUpdate ? tool.postUpdate ?? tool.postInstall : tool.postInstall)

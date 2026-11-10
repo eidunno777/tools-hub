@@ -9,39 +9,41 @@ export const HubConfig = {
   productName: 'Tools Hub',
 
   /** Electron appId used for packaging and system notifications. */
-  appId: 'com.ewl.tools',
+  appId: 'com.toolshub.app',
 
   /**
-   * GitHub "<owner>/<repo>" that hosts release assets for self-update.
-   * Releases must be in the format produced by the CI workflow.
+   * GitHub "<owner>/<repo>" whose Releases host the installers used for
+   * self-update. Releases must be in the format produced by release.yml.
    */
-  releasesRepo: 'eidunno777/tools-hub-releases',
+  releasesRepo: 'eidunno777/tools-hub',
 
   /**
    * Sub-folder inside os.tmpdir() used for downloaded installers and
    * extracted files. Keep it short and filesystem-safe.
    */
-  tempFolderName: 'ewl-tools',
+  tempFolderName: 'tools-hub',
 
   /**
    * Prefix for environment variables injected into post-install scripts.
    * E.g. QUIET mode: `${installerEnvVarPrefix}_QUIET=1`
    */
-  installerEnvVarPrefix: 'HZOS_INSTALLER',
+  installerEnvVarPrefix: 'TOOLS_HUB_INSTALLER',
 
   /**
    * String written to `.install-channel.json` inside bundle installs so
    * the installed app knows it was deployed by this hub.
    */
-  installChannelName: 'ewl-tools',
+  installChannelName: 'tools-hub',
+
+  /** Folder name suggested inside a cloud-synced root (Drive, Dropbox, ...). */
+  sharedFolderName: 'Tools Hub',
+
+  /** Folder name suggested for a user's private workspace (inside Documents). */
+  workspaceFolderName: 'Tools Hub Workspace',
 
   /**
-   * Suggested default source paths used during first-run onboarding.
-   * These are globs / absolute paths that expandPath() understands.
-   * The hub will try them in order, showing the first that exists.
+   * Userdata folder names used by earlier builds. On first launch, settings
+   * and the install ledger are copied from the first one found.
    */
-  defaultSourcePaths: {
-    windows: 'G:\\My Drive\\Tools\\EWL-Tools-Manager',
-    mac: '~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager',
-  },
+  legacyUserDataNames: ['ewl-tools', 'EWL Tools Manager'],
 } as const

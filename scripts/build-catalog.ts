@@ -56,12 +56,14 @@ function findManifests(dir: string, depth = 0, maxDepth = 5): ToolManifest[] {
 }
 
 // Main
-const searchDirs = [resolve(__dirname, '../..')]
+const searchDirs: string[] = []
 
 // Additional directories from command-line args
 process.argv.slice(2).forEach((dir) => {
   if (existsSync(dir)) searchDirs.push(resolve(dir))
 })
+
+if (searchDirs.length === 0) searchDirs.push(process.cwd())
 
 console.log('Building catalog...\nSearching directories:')
 
@@ -84,15 +86,11 @@ const catalog: Catalog = {
   catalogVersion: '1.0.0',
   generatedAt: new Date().toISOString(),
   remoteCatalogUrl: '',
-  toolsBasePath: {
-    windows: 'G:\\My Drive\\Tools\\EWL-Tools-Manager',
-    mac: '~/Library/CloudStorage/GoogleDrive-*/My Drive/Tools/EWL-Tools-Manager'
-  },
   categories: CATEGORIES,
   tools: Array.from(unique.values())
 }
 
-const outputPath = resolve(__dirname, '../catalog.json')
+const outputPath = join(searchDirs[0], 'catalog.json')
 writeFileSync(outputPath, JSON.stringify(catalog, null, 2))
 
 console.log(`\nCatalog built with ${catalog.tools.length} tools`)

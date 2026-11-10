@@ -43,6 +43,7 @@ The hub validates each manifest on scan and surfaces warnings in the Settings pa
 | `version` | `string` | SemVer string, e.g. `1.2.3`. |
 | `author` | `string` | Author name or org. |
 | `downloadUrl` | `string` | HTTPS URL to the download asset (zip, exe, …). |
+| `sha256` | `string` | Optional SHA-256 (64 hex chars) of the asset. Downloads from GitHub sources that don't match are rejected. |
 | `icon` | `string` | Emoji or HTTPS image URL. |
 | `installDetection` | `object` | How the hub checks if the tool is installed. |
 

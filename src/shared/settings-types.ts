@@ -8,14 +8,14 @@
 /**
  * A single location that the hub scans for tool.manifest.json files.
  */
-export type ToolSourceType = 'folder' | 'github'
+export type ToolSourceType = 'folder' | 'github' | 'workspace'
 
 export interface ToolSource {
   /** Stable identifier — a slug derived from the path/repo on first add. */
   id: string
   /** Source kind. */
   type: ToolSourceType
-  /** Absolute path (for 'folder' type). */
+  /** Absolute path (for 'folder' and 'workspace' types). */
   path?: string
   /**
    * GitHub owner/repo string (for 'github' type), e.g. 'myorg/my-tools'.
@@ -33,9 +33,9 @@ export interface ToolSource {
   enabled: boolean
   /**
    * Trust level for this source. Untrusted sources require a confirmation
-   * dialog before running any installer scripts (os_tool postInstall, bundle
-   * postInstall, etc.). Folder sources default to 'trusted'; GitHub sources
-   * default to 'untrusted' until the user explicitly trusts them.
+   * dialog (showing the script to be run) before os_tool and bundle installers
+   * run. Every newly added source starts 'untrusted' until the user trusts it;
+   * only the user's own workspace is 'trusted' automatically.
    */
   trust: 'trusted' | 'untrusted'
 }
@@ -51,4 +51,10 @@ export interface HubSettings {
   hostOverrides: Record<string, string>
   /** True once the user has finished (or explicitly skipped) the first-run flow. */
   onboardingComplete: boolean
+  /** Absolute path of the user's private workspace (mirrors a 'workspace' source). */
+  workspacePath?: string
+  /** Source id of the shared folder Publish copies into. */
+  defaultPublishTarget?: string
+  /** Author name written into new/published manifests. */
+  authorName?: string
 }

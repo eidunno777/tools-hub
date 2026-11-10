@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { verifySha256 } from '../services/update-utils'
 import { join } from 'path'
 import { app } from 'electron'
 import https from 'https'
@@ -135,7 +136,7 @@ export class GitHubReleasesSource implements ToolSourceService {
         manifests = await this.listManifestsFromTree()
       }
 
-      return manifests.map((m) => ({ ...m, _sourceId: this.id, _sourceTrust: this.trust }))
+      return manifests.map((m) => ({ ...m, _sourceId: this.id, _sourceTrust: this.trust, _sourceType: 'github' as const }))
     } catch (err) {
       console.warn(`[github-source:${this.id}] list() failed:`, err)
       return []
@@ -181,9 +182,11 @@ export class GitHubReleasesSource implements ToolSourceService {
       const ext = tool.downloadUrl.match(/\.(\w+)(?:\?|$)/)?.[1] ?? 'zip'
       const dest = join(cachedPath, `${tool.fileName ?? tool.id}.${ext}`)
       await this.downloadFile(tool.downloadUrl, dest)
+      if (tool.sha256) await verifySha256(dest, tool.sha256)
       return cachedPath
     } catch (err) {
       console.warn(`[github-source:${this.id}] fetch(${tool.id}) failed:`, err)
+      rmSync(cachedPath, { recursive: true, force: true }) // never cache an unverified or partial download
       return null
     }
   }

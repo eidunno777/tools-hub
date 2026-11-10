@@ -274,6 +274,19 @@
       "type": "string",
       "description": "Path relative to the source root to the downloadable asset."
     },
+    "publishedAt": {
+      "type": "string",
+      "description": "ISO timestamp written by the hub when the tool is published from a workspace."
+    },
+    "publishedBy": {
+      "type": "string",
+      "description": "Author name recorded when the tool was published."
+    },
+    "sha256": {
+      "type": "string",
+      "description": "Optional sha256 (hex) of the download asset. Verified for GitHub-hosted downloads.",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
     "minManagerVersion": {
       "type": "string",
       "description": "Minimum hub app version required to install this tool.",
