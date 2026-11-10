@@ -138,29 +138,11 @@ export interface ChatPromptOptions {
   hostId?: string
   toolName?: string
   description?: string
+  /** The user's workspace folder, when known, so file-capable agents can write straight into it. */
+  workspacePath?: string
 }
 
-/** Short prompt for AI apps connected over MCP (Cursor, Claude Code, Codex...): they build and install it directly. */
-export function buildAgentPrompt(opts: ChatPromptOptions = {}): string {
-  const hostKinds = opts.hostId ? kindsForHost(opts.hostId) : []
-  const hostLabel = hostKinds[0]?.hostLabel
-  const name = opts.toolName?.trim() || PLACEHOLDER.name
-  const target =
-    opts.hostId === 'os'
-      ? 'an app or workflow with no preset (use the custom installer kind)'
-      : hostLabel
-        ? `${hostLabel} (kinds: ${hostKinds.map((k) => k.key).join(', ')}; pick whichever fits)`
-        : 'one of my creative apps'
-  return `Use the ${HubConfig.productName} MCP server to build me a tool.
-
-Host: ${target}
-Name: ${name}
-What it should do: ${opts.description?.trim() || '<describe your tool here>'}
-
-Steps: call \`create_tool\` with the right kind and the full file contents, then \`validate_tool\`, then \`dev_install\` so it is live in the app. Reply with one line on what to try. Do not publish.`
-}
-
-/** Self-contained prompt for chat-only AI apps (ChatGPT, Claude.ai) that can't read the workspace. */
+/** One self-contained prompt that works in any AI app: MCP-connected agents, agents with file access, and chat-only apps. */
 export function buildChatPrompt(opts: ChatPromptOptions = {}): string {
   const kind = opts.kindKey ? getKind(opts.kindKey) : undefined
   const name = opts.toolName?.trim() || PLACEHOLDER.name
@@ -182,9 +164,14 @@ ${target}
 Tool name: ${name}
 What it should do: ${opts.description?.trim() || '<describe your tool here>'}
 
-Output a downloadable .zip (or a complete file tree with every file's full contents) containing ONE folder named "${name}" with:
+The tool is ONE folder named "${name}" containing:
 - tool.manifest.json
 - all payload files
+
+Deliver it using the first option that applies:
+1. You have the ${HubConfig.productName} MCP tools (\`create_tool\`, \`validate_tool\`, \`dev_install\`): call \`create_tool\` with the kind and the full file contents, then \`validate_tool\`, then \`dev_install\`. Nothing else is needed.
+2. You can write files${opts.workspacePath ? `: create the folder inside ${opts.workspacePath}` : ''}.
+3. Otherwise: reply with a downloadable .zip (or a complete file tree with every file's full contents). I will drop it onto ${HubConfig.productName}, which installs it.
 
 Rules:
 - Pick the matching kind below and copy its manifest fields exactly. Do not invent \`toolType\` values.
@@ -194,5 +181,5 @@ Rules:
 ${MANIFEST_RULES}
 
 ${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}`}
-Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool into the app automatically when I drop it in.`
+Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool automatically.`
 }

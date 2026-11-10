@@ -71,9 +71,14 @@ I want a tool for one of: After Effects (ae-script, ae-panel, ae-cep, ae-preset,
 Tool name: Example Tool
 What it should do: <describe your tool here>
 
-Output a downloadable .zip (or a complete file tree with every file's full contents) containing ONE folder named "Example Tool" with:
+The tool is ONE folder named "Example Tool" containing:
 - tool.manifest.json
 - all payload files
+
+Deliver it using the first option that applies:
+1. You have the Tools Hub MCP tools (`create_tool`, `validate_tool`, `dev_install`): call `create_tool` with the kind and the full file contents, then `validate_tool`, then `dev_install`. Nothing else is needed.
+2. You can write files.
+3. Otherwise: reply with a downloadable .zip (or a complete file tree with every file's full contents). I will drop it onto Tools Hub, which installs it.
 
 Rules:
 - Pick the matching kind below and copy its manifest fields exactly. Do not invent `toolType` values.
@@ -122,5 +127,5 @@ Available kinds:
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
-Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on what to try in the app. Do not give install steps: Tools Hub installs the tool into the app automatically when I drop it in.
+Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: Tools Hub installs the tool automatically.
 ```
