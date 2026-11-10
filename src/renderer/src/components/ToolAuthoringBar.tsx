@@ -2,10 +2,13 @@ import { useState } from 'react'
 import { FolderOpen, Upload, Pencil, CircleDot, Link2 } from 'lucide-react'
 import type { ToolManifest } from '../../../shared/types'
 import { PublishModal } from './PublishModal'
+import { useAuthoring } from '../hooks/authoring-context'
 
 /** "Draft" / "Changed since publish" badges shown next to a workspace tool's name. */
 export function DraftBadge({ tool }: { tool: ToolManifest }) {
-  if (tool._sourceType !== 'workspace') return null
+  const { canPublish } = useAuthoring()
+  // Publish state only means something when there is somewhere to publish to.
+  if (tool._sourceType !== 'workspace' || !canPublish) return null
   if (tool._publishedVersion === undefined) {
     return (
       <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
@@ -49,6 +52,7 @@ const BTN =
 /** Publish / open-folder actions for a tool in the workspace. */
 export function ToolAuthoringBar({ tool }: { tool: ToolManifest }) {
   const [publishing, setPublishing] = useState(false)
+  const { canPublish } = useAuthoring()
   if (tool._sourceType !== 'workspace') return null
 
   const needsPublish = tool._publishedVersion === undefined || tool._dirty
@@ -56,17 +60,19 @@ export function ToolAuthoringBar({ tool }: { tool: ToolManifest }) {
   return (
     <>
       <div className="mt-2 ml-14 flex flex-wrap gap-1.5">
-        <button
-          onClick={() => setPublishing(true)}
-          className={
-            needsPublish
-              ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/25 transition-colors cursor-pointer'
-              : BTN
-          }
-        >
-          <Upload size={10} />
-          <span>Publish</span>
-        </button>
+        {canPublish && (
+          <button
+            onClick={() => setPublishing(true)}
+            className={
+              needsPublish
+                ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/25 transition-colors cursor-pointer'
+                : BTN
+            }
+          >
+            <Upload size={10} />
+            <span>Publish</span>
+          </button>
+        )}
         <button onClick={() => window.api.openToolFolder(tool.id)} className={BTN} title="Open the tool folder">
           <FolderOpen size={10} />
           <span>Open folder</span>

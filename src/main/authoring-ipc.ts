@@ -99,7 +99,7 @@ function startMcpIntegration(
       const t = workspaceTool(deps, toolId)
       if (!t) throw new Error(`No workspace tool with id "${toolId}". Only workspace tools can be published.`)
       const target = publishTargetDir()
-      if (!target) throw new Error('No shared folder is configured to publish to. Ask the user to add one in Settings.')
+      if (!target) throw new Error('No shared folder is configured, so there is nothing to publish to. Publishing is only needed for sharing tools with other people; the tool is already usable from the workspace.')
 
       const win = BrowserWindow.getAllWindows()[0]
       win?.show()
@@ -180,7 +180,7 @@ export function registerAuthoringHandlers(deps: Deps): void {
     const t = workspaceTool(deps, toolId)
     if (!t?._toolDir) return fail('not_found', 'Only tools in your workspace can be published.')
     const target = publishTargetDir()
-    if (!target) return fail('no_target', 'Add a shared folder source in Settings, then choose it as the publish target.')
+    if (!target) return fail('no_target', 'Publishing needs a shared folder. Add one in Settings under Tools & Sources, or skip publishing if you only use these tools yourself.')
     const res = publishTool(context(), {
       toolDir: t._toolDir,
       targetDir: target.dir,

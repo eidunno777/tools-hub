@@ -12,6 +12,7 @@ import { OnboardingModal } from './components/OnboardingModal'
 import { NewToolModal } from './components/NewToolModal'
 import { CopyAiPromptButton } from './components/CopyAiPromptButton'
 import { useTools } from './hooks/useTools'
+import { AuthoringContext } from './hooks/authoring-context'
 import type { HubSettings } from '../../shared/settings-types'
 
 export default function App() {
@@ -128,7 +129,10 @@ export default function App() {
 
   const categories = catalog?.categories || []
 
+  const canPublish = !!settings?.sources.some((s) => s.type === 'folder' && s.enabled)
+
   return (
+    <AuthoringContext.Provider value={{ canPublish }}>
     <div className="h-screen flex flex-col text-white" style={{ background: '#000000' }}>
       {showOnboarding && (
         <OnboardingModal onComplete={handleOnboardingComplete} />
@@ -227,5 +231,6 @@ export default function App() {
       )}
       <Toaster position="bottom-right" theme="dark" />
     </div>
+    </AuthoringContext.Provider>
   )
 }

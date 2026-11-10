@@ -206,8 +206,8 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 </div>
               </div>
               <p className="text-[10px] text-white/30 mb-3">
-                Where tools are installed from: Drive, Dropbox, a network share or a GitHub repo. Everyone using the same
-                folder sees the same tools.
+                Optional. Add a folder only to share tools with other people or use a team's tools: Drive, Dropbox, a network
+                share or a GitHub repo. Everyone using the same folder sees the same tools.
               </p>
 
             {addingRepo && (
@@ -242,8 +242,8 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             {settings !== null && sharedSources.length === 0 && (
               <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
                 <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
-                <p className="text-xs text-white/30">No shared folders yet.</p>
-                <p className="text-xs text-white/20 mt-0.5">Add the folder your tools are shared from.</p>
+                <p className="text-xs text-white/30">No shared folders.</p>
+                <p className="text-xs text-white/20 mt-0.5">Only needed to use or share tools with a team.</p>
               </div>
             )}
 
@@ -299,6 +299,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               ))}
             </div>
 
+            {sharedSources.length > 0 && (
             <div className="mt-3 space-y-1">
               <label className="text-[10px] text-white/30">Publish to</label>
               <p className="text-[10px] text-white/20">Which shared folder your workspace tools are copied to.</p>
@@ -317,13 +318,15 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                   ))}
               </select>
             </div>
+            )}
             </div>
 
             <div className="mt-5 pt-4 border-t border-white/[0.06]">
               <p className="text-[11px] font-semibold text-white/60 mb-1">My workspace</p>
               <p className="text-[10px] text-white/30 mb-3">
-                A private folder for tools you are making. Nothing is shared until you Publish, which copies the tool to a
-                shared folder above and bumps its version.
+                Where your own tools live. Tools here can be installed straight into your apps and stay live-linked, so edits
+                show up right away. On two computers? Put this folder in Drive, Dropbox or OneDrive. Add a shared folder above
+                only if you want to publish tools to other people.
               </p>
 
             <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
