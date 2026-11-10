@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, existsSync, statSync, accessSync, constants } from 'fs'
 import { join, basename, dirname } from 'path'
 import { exec } from 'child_process'
+import { runElevatedPowerShell, psQuote } from '../win-elevate'
 import type { ToolManifest } from '../../../shared/types'
 
 function resolveSourceFile(sourcePath: string, fileName: string): string {
@@ -45,12 +46,9 @@ function copyWithElevation(src: string, dest: string): Promise<void> {
     if (error.code === 'EACCES' || error.code === 'EPERM') {
       if (process.platform === 'win32') {
         return new Promise((resolve, reject) => {
-          const escapedSrc = src.replace(/'/g, "''")
-          const escapedDest = dest.replace(/'/g, "''")
-          exec(`powershell -Command "Copy-Item -Path '${escapedSrc}' -Destination '${escapedDest}' -Force"`, (error) => {
-            if (error) reject(new Error(`Admin copy failed: ${error.message}`))
-            else resolve()
-          })
+          runElevatedPowerShell(
+            `$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force -Path (Split-Path ${psQuote(dest)}) | Out-Null; Copy-Item -LiteralPath ${psQuote(src)} -Destination ${psQuote(dest)} -Force`
+          ).then(resolve, (e: Error) => reject(new Error(`Admin copy failed: ${e.message}`)))
         })
       } else {
         const dir = join(dest, '..')

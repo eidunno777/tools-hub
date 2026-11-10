@@ -1,4 +1,5 @@
 import { existsSync, unlinkSync, rmSync, accessSync, constants, readFileSync, statSync } from 'fs'
+import { runElevatedPowerShell, psQuote } from './win-elevate'
 import { hostVersionLabel } from '../hosts/registry'
 import { join, dirname } from 'path'
 import { homedir } from 'os'
@@ -45,11 +46,10 @@ function deleteWithElevation(filePath: string): Promise<void> {
     if (error.code === 'EACCES' || error.code === 'EPERM') {
       if (process.platform === 'win32') {
         return new Promise((resolve, reject) => {
-          const escaped = filePath.replace(/'/g, "''")
-          exec(`powershell -Command "Remove-Item -Path '${escaped}' -Force"`, (error) => {
-            if (error) reject(new Error(`Admin delete failed: ${error.message}`))
-            else resolve()
-          })
+          runElevatedPowerShell(`$ErrorActionPreference='Stop'; Remove-Item -LiteralPath ${psQuote(filePath)} -Force`).then(
+            resolve,
+            (e: Error) => reject(new Error(`Admin delete failed: ${e.message}`))
+          )
         })
       } else {
         return ensureWritable(dirname(filePath)).then(() => {
@@ -73,11 +73,9 @@ function deleteFolderWithElevation(dirPath: string): Promise<void> {
     if (error.code === 'EACCES' || error.code === 'EPERM') {
       if (process.platform === 'win32') {
         return new Promise((resolve, reject) => {
-          const escaped = dirPath.replace(/'/g, "''")
-          exec(`powershell -Command "Remove-Item -Path '${escaped}' -Recurse -Force"`, (error) => {
-            if (error) reject(new Error(`Admin delete failed: ${error.message}`))
-            else resolve()
-          })
+          runElevatedPowerShell(
+            `$ErrorActionPreference='Stop'; Remove-Item -LiteralPath ${psQuote(dirPath)} -Recurse -Force`
+          ).then(resolve, (e: Error) => reject(new Error(`Admin delete failed: ${e.message}`)))
         })
       } else {
         return ensureWritable(dirname(dirPath)).then(() => {
