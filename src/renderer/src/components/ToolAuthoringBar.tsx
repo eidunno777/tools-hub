@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Upload, Link2 } from 'lucide-react'
+import { Upload, Link2, HardDrive, Users, Github } from 'lucide-react'
 import type { ToolManifest } from '../../../shared/types'
 import { PublishModal } from './PublishModal'
 import { useAuthoring } from '../hooks/authoring-context'
@@ -15,6 +15,44 @@ export function DraftBadge({ tool }: { tool: ToolManifest }) {
     </span>
   )
 }
+const CHIP = 'inline-flex shrink-0 items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border max-w-[9rem]'
+
+/** Where a tool comes from: your workspace, a shared folder, or a GitHub repo. */
+export function SourceChip({ tool }: { tool: ToolManifest }) {
+  const label = tool._sourceLabel
+  if (tool._sourceType === 'workspace') {
+    return (
+      <span
+        className={`${CHIP} bg-white/[0.04] text-white/50 border-white/10`}
+        title={`In your workspace${tool._toolDir ? ` (${tool._toolDir})` : ''}. Private to you until you publish it to a shared folder.`}
+      >
+        <HardDrive size={9} className="shrink-0" /> <span className="truncate">My workspace</span>
+      </span>
+    )
+  }
+  if (tool._sourceType === 'folder') {
+    return (
+      <span
+        className={`${CHIP} bg-sky-500/10 text-sky-300/80 border-sky-500/20`}
+        title={`Synced from the shared folder "${label}"${tool._toolDir ? ` (${tool._toolDir})` : ''}. To change it, edit the original in its author's workspace and publish again.`}
+      >
+        <Users size={9} className="shrink-0" /> <span className="truncate">{label}</span>
+      </span>
+    )
+  }
+  if (tool._sourceType === 'github') {
+    return (
+      <span
+        className={`${CHIP} bg-purple-500/10 text-purple-300/80 border-purple-500/20`}
+        title={`From the GitHub repo ${label}.`}
+      >
+        <Github size={9} className="shrink-0" /> <span className="truncate">{label}</span>
+      </span>
+    )
+  }
+  return null
+}
+
 /** Shown when the installed copy is a live link to the workspace source. */
 export function LiveLinkBadge({ linked }: { linked?: boolean }) {
   if (!linked) return null

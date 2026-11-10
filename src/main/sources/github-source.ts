@@ -136,7 +136,7 @@ export class GitHubReleasesSource implements ToolSourceService {
         manifests = await this.listManifestsFromTree()
       }
 
-      return manifests.map((m) => ({ ...m, _sourceId: this.id, _sourceTrust: this.trust, _sourceType: 'github' as const }))
+      return manifests.map((m) => ({ ...m, _sourceId: this.id, _sourceLabel: this.label, _sourceTrust: this.trust, _sourceType: 'github' as const }))
     } catch (err) {
       console.warn(`[github-source:${this.id}] list() failed:`, err)
       return []

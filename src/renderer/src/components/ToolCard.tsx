@@ -4,7 +4,7 @@ import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../.
 import { nodeSatisfies } from '../../../shared/node-version'
 import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
 import { HubConfig } from '../../../shared/hub.config'
-import { DraftBadge, LiveLinkBadge, PublishButton } from './ToolAuthoringBar'
+import { DraftBadge, LiveLinkBadge, PublishButton, SourceChip } from './ToolAuthoringBar'
 
 const RELEASES_URL = `https://github.com/${HubConfig.releasesRepo}/releases/latest`
 
@@ -200,7 +200,8 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
             <div className="flex items-center gap-2">
               <span className="font-medium text-sm truncate">{tool.name}</span>
               <span className="text-xs text-white/30">v{tool.version}</span>
-              <DraftBadge tool={tool} />
+              <SourceChip tool={tool} />
+<DraftBadge tool={tool} />
               <LiveLinkBadge linked={toolState.linked} />
             </div>
             <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
@@ -322,7 +323,8 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm truncate">{tool.name}</span>
             <span className="text-xs text-white/30">v{tool.version}</span>
-            <DraftBadge tool={tool} />
+            <SourceChip tool={tool} />
+<DraftBadge tool={tool} />
             <LiveLinkBadge linked={toolState.linked} />
           </div>
           <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>

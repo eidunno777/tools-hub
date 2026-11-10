@@ -44,6 +44,7 @@ export class FolderSource implements ToolSourceService {
       ...m,
       localSourcePath: derived || m.localSourcePath,
       _sourceId: this.id,
+      _sourceLabel: this.label,
       _sourceTrust: this.trust,
       _sourceType: this.sourceType(),
     }

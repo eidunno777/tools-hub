@@ -79,6 +79,8 @@ export interface ToolManifest {
   name: string
   /** Runtime field — set by the hub when scanning sources. Not stored in tool.manifest.json. */
   _sourceId?: string
+  /** Runtime field — display name of the source this tool came from (folder name, repo, or workspace). */
+  _sourceLabel?: string
   /** Runtime field — trust level of the source this tool came from. */
   _sourceTrust?: 'trusted' | 'untrusted'
   /** Runtime field — kind of source this tool came from. */
