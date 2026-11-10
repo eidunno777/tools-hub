@@ -102,6 +102,13 @@ function normalizeManifest(raw: Record<string, unknown>): ToolManifest {
     }
   }
 
+  // AI-written manifests often say `installDetection.type` instead of `method`.
+  const det = raw.installDetection as Record<string, unknown> | undefined
+  if (det && typeof det === 'object' && det.method === undefined && typeof det.type === 'string') {
+    det.method = det.type
+    delete det.type
+  }
+
   return raw as unknown as ToolManifest
 }
 

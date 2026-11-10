@@ -180,6 +180,6 @@ Rules:
 
 ${MANIFEST_RULES}
 
-${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}`}
+${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}${hostKinds.length ? `\n\nExample (copy the exact field names, e.g. \`installDetection.method\`, not \`type\`):\n\n${buildKindExample(hostKinds[0].key, idSpec)}` : ''}`}
 Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool automatically.`
 }

@@ -5,6 +5,7 @@ import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
 import { getLinkedToolIds } from './services/install-ledger'
+import { appVersionsFor, appDisplayName } from '../shared/app-versions'
 import { detectApps } from './services/app-detector'
 import { detectGenericHosts } from './hosts/registry'
 import { uninstallTool } from './services/tool-uninstaller'
@@ -47,6 +48,23 @@ async function ensureDetectedApps(): Promise<DetectedApps> {
 }
 let scanInFlight = false
 let lastScanAt = 0
+
+/**
+ * Workspace tools are live-linked, so a tool that shows up in the workspace while the hub is running
+ * (an AI wrote it straight into the folder, a zip was dropped in, ...) is installed automatically.
+ * The first scan for a given workspace is only a baseline, so existing tools are never mass-installed.
+ */
+let knownWorkspace: { path: string; ids: Set<string> } | null = null
+let autoInstallHook: ((toolId: string) => Promise<unknown>) | null = null
+
+function newWorkspaceToolIds(tools: ToolManifest[]): string[] {
+  const path = loadSettings().workspacePath ?? ''
+  const ids = tools.filter((t) => t._sourceType === 'workspace').map((t) => t.id)
+  const prev = knownWorkspace
+  knownWorkspace = { path, ids: new Set(ids) }
+  if (!prev || prev.path !== path) return []
+  return ids.filter((id) => !prev.ids.has(id))
+}
 const FOCUS_RESCAN_MIN_MS = 30_000
 let rescanTimer: ReturnType<typeof setInterval> | null = null
 
@@ -259,10 +277,18 @@ async function runDriveScan(notify = false): Promise<void> {
 
     saveCache(tools, finalCategories)
 
-    if (notify) {
+    const notifyRenderer = (): void => {
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('catalog-updated')
       }
+    }
+    if (notify) notifyRenderer()
+
+    const fresh = newWorkspaceToolIds(tools).filter((id) => !getLinkedToolIds().includes(id))
+    if (fresh.length) console.log(`[auto-install] new workspace tools: ${fresh.join(', ')}`)
+    if (fresh.length && autoInstallHook) {
+      const hook = autoInstallHook
+      void Promise.allSettled(fresh.map((id) => hook(id))).then(() => notifyRenderer())
     }
   } catch (err) {
     console.warn('[catalog] Scan failed:', err)
@@ -327,10 +353,35 @@ export function registerIpcHandlers(): void {
     return performInstall(window, toolId, appPath)
   })
 
-  async function performInstall(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
+  // The same tool can be requested twice at once (auto-install + an AI's dev_install); share one run.
+  const installsInFlight = new Map<string, Promise<InstallResult>>()
+  function performInstall(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
+    const running = installsInFlight.get(toolId)
+    if (running) return running
+    const p = performInstallNow(window, toolId, appPath).finally(() => installsInFlight.delete(toolId))
+    installsInFlight.set(toolId, p)
+    return p
+  }
+
+  autoInstallHook = async (toolId) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    const r = await performInstall(win, toolId)
+    console.log(`[auto-install] ${toolId}: ${r.success ? 'ok' : r.error}`)
+  }
+
+  async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!tool) return { success: false, error: 'Tool not found' }
+
+    // No version given (auto-install, MCP dev_install): use the newest detected version of the host app.
+    if (!appPath && tool.requiresAppVersion) {
+      const versions = appVersionsFor(tool, await ensureDetectedApps())
+      const newest = [...versions].sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0))[0]
+      if (newest) appPath = newest.path
+      else return { success: false, error: `No ${appDisplayName(tool)} installation was found to install into.` }
+    }
 
     // Resolve files through the source this tool came from (Settings-linked
     // folders, GitHub, or the legacy default). The bundled catalog no longer
