@@ -140,6 +140,26 @@ export interface ChatPromptOptions {
   description?: string
 }
 
+/** Short prompt for AI apps connected over MCP (Cursor, Claude Code, Codex...): they build and install it directly. */
+export function buildAgentPrompt(opts: ChatPromptOptions = {}): string {
+  const hostKinds = opts.hostId ? kindsForHost(opts.hostId) : []
+  const hostLabel = hostKinds[0]?.hostLabel
+  const name = opts.toolName?.trim() || PLACEHOLDER.name
+  const target =
+    opts.hostId === 'os'
+      ? 'an app or workflow with no preset (use the custom installer kind)'
+      : hostLabel
+        ? `${hostLabel} (kinds: ${hostKinds.map((k) => k.key).join(', ')}; pick whichever fits)`
+        : 'one of my creative apps'
+  return `Use the ${HubConfig.productName} MCP server to build me a tool.
+
+Host: ${target}
+Name: ${name}
+What it should do: ${opts.description?.trim() || '<describe your tool here>'}
+
+Steps: call \`create_tool\` with the right kind and the full file contents, then \`validate_tool\`, then \`dev_install\` so it is live in the app. Reply with one line on what to try. Do not publish.`
+}
+
 /** Self-contained prompt for chat-only AI apps (ChatGPT, Claude.ai) that can't read the workspace. */
 export function buildChatPrompt(opts: ChatPromptOptions = {}): string {
   const kind = opts.kindKey ? getKind(opts.kindKey) : undefined
