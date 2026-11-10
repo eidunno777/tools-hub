@@ -67,8 +67,8 @@ export function ConnectAiSection() {
         <div className="px-3 py-2 space-y-1.5">
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-white/70">ChatGPT</p>
-              <p className="text-[10px] text-white/30">Chat only: no direct connection</p>
+              <p className="text-xs text-white/70">ChatGPT / other chat apps</p>
+              <p className="text-[10px] text-white/30">Chat only: copy and drop</p>
             </div>
             <button
               onClick={() => window.api.openUrl('https://chatgpt.com/')}

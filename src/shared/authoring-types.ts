@@ -109,7 +109,7 @@ export interface RepairResponseData {
 }
 export type RepairResponse = ApiResult<RepairResponseData>
 
-export type McpClientId = 'cursor' | 'claude-desktop' | 'claude-code'
+export type McpClientId = 'cursor' | 'claude-desktop' | 'claude-code' | 'codex'
 
 export interface McpClientStatus {
   id: McpClientId

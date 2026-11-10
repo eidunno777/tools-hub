@@ -263,4 +263,41 @@ describe('client config writer', () => {
     expect(connectMcp(['claude-code'], paths, launch())[0].ok).toBe(false)
     expect(readFileSync(bad, 'utf-8')).toBe('{ not json')
   })
+
+  it('connects Codex through config.toml without disturbing other settings', () => {
+    const cfgPath = clientConfigPath('codex', paths)
+    expect(cfgPath).toBe(join(home, '.codex', 'config.toml'))
+    mkdirSync(join(home, '.codex'), { recursive: true })
+    const original = 'model = "gpt-5.5"\n\n[plugins."x@y"]\nenabled = true\n\n[mcp_servers.other]\ncommand = "keep-me"\n'
+    writeFileSync(cfgPath, original)
+
+    expect(getMcpStatus(paths, launch()).find((c) => c.id === 'codex')).toMatchObject({ detected: true, connected: false })
+    expect(connectMcp(['codex'], paths, launch())[0].ok).toBe(true)
+
+    const text = readFileSync(cfgPath, 'utf-8')
+    expect(text.startsWith(original.trimEnd())).toBe(true)
+    expect(text).toContain('[mcp_servers.tools-hub]')
+    expect(text).toContain('command = "/Apps/Tools Hub"')
+    expect(text).toContain('ELECTRON_RUN_AS_NODE = "1"')
+    expect(getMcpStatus(paths, launch()).find((c) => c.id === 'codex')?.connected).toBe(true)
+
+    // Reconnecting replaces rather than duplicates.
+    connectMcp(['codex'], paths, { ...launch(), execPath: '/Apps/New Hub' })
+    const again = readFileSync(cfgPath, 'utf-8')
+    expect(again.match(/\[mcp_servers\.tools-hub\]/g)).toHaveLength(1)
+    expect(again).toContain('/Apps/New Hub')
+
+    disconnectMcp(['codex'], paths)
+    expect(readFileSync(cfgPath, 'utf-8')).toBe(original)
+  })
+
+  it('escapes Windows paths in Codex TOML and keeps CRLF files CRLF', () => {
+    const cfgPath = clientConfigPath('codex', paths)
+    mkdirSync(join(home, '.codex'), { recursive: true })
+    writeFileSync(cfgPath, 'model = "x"\r\n')
+    connectMcp(['codex'], paths, { ...launch(), execPath: 'C:\\Apps\\Tools Hub.exe' })
+    const text = readFileSync(cfgPath, 'utf-8')
+    expect(text).toContain('command = "C:\\\\Apps\\\\Tools Hub.exe"')
+    expect(text.replace(/\r\n/g, '')).not.toContain('\n')
+  })
 })

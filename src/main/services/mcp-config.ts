@@ -28,6 +28,7 @@ const LABELS: Record<McpClientId, string> = {
   cursor: 'Cursor',
   'claude-desktop': 'Claude Desktop',
   'claude-code': 'Claude Code',
+  codex: 'Codex',
 }
 
 export function buildServerEntry(l: McpLaunch): McpServerEntry {
@@ -44,6 +45,8 @@ export function clientConfigPath(id: McpClientId, p: McpPaths): string {
       return join(p.home, '.cursor', 'mcp.json')
     case 'claude-code':
       return join(p.home, '.claude.json')
+    case 'codex':
+      return join(p.home, '.codex', 'config.toml')
     case 'claude-desktop':
       if (p.platform === 'win32') return join(p.appData ?? join(p.home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
       if (p.platform === 'darwin') return join(p.home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
@@ -56,6 +59,64 @@ function isDetected(id: McpClientId, path: string, p: McpPaths): boolean {
   // Config may not exist yet even when the app is installed; check for its folder.
   if (id === 'claude-code') return existsSync(join(p.home, '.claude'))
   return existsSync(dirname(path))
+}
+
+// ─── Codex (TOML) ────────────────────────────────────────────────────────────
+// Codex (CLI, IDE extension and the desktop app) shares ~/.codex/config.toml.
+// We only touch our own [mcp_servers.<name>] tables and leave the rest verbatim.
+
+const tomlStr = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+export function buildCodexBlock(entry: McpServerEntry): string {
+  const name = MCP_SERVER_NAME
+  const lines = [
+    `[mcp_servers.${name}]`,
+    `command = ${tomlStr(entry.command)}`,
+    `args = [${entry.args.map(tomlStr).join(', ')}]`,
+    '',
+    `[mcp_servers.${name}.env]`,
+    ...Object.entries(entry.env).map(([k, v]) => `${k} = ${tomlStr(v)}`),
+  ]
+  return lines.join('\n')
+}
+
+const HEADER_RE = /^\s*\[/
+const OURS_RE = new RegExp(`^\\s*\\[\\s*mcp_servers\\s*\\.\\s*("?)${MCP_SERVER_NAME}\\1\\s*(\\.[^\\]]*)?\\]`)
+
+/** Remove our [mcp_servers.<name>] tables (and sub-tables) from a TOML document. */
+export function stripCodexBlock(toml: string): string {
+  const eol = toml.includes('\r\n') ? '\r\n' : '\n'
+  const out: string[] = []
+  let skipping = false
+  let removed = false
+  for (const line of toml.split(/\r?\n/)) {
+    if (HEADER_RE.test(line)) skipping = OURS_RE.test(line)
+    if (skipping) removed = true
+    else out.push(line)
+  }
+  if (!removed) return toml // untouched: keep the user's file byte-for-byte
+  // Drop the blank lines that separated our block from what came before it.
+  while (out.length && out[out.length - 1].trim() === '') out.pop()
+  return out.length ? out.join(eol) + eol : ''
+}
+
+export function upsertCodexBlock(toml: string, entry: McpServerEntry): string {
+  const eol = toml.includes('\r\n') ? '\r\n' : '\n'
+  const base = stripCodexBlock(toml).replace(/\s+$/, '')
+  const block = buildCodexBlock(entry).replace(/\n/g, eol)
+  return (base ? base + eol + eol : '') + block + eol
+}
+
+function codexConnected(toml: string, entry: McpServerEntry): boolean {
+  const norm = (s: string): string => s.replace(/\r\n/g, '\n')
+  return norm(toml).includes(buildCodexBlock(entry))
+}
+
+function writeTextAtomic(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = `${path}.tmp-${process.pid}`
+  writeFileSync(tmp, text, 'utf-8')
+  renameSync(tmp, path)
 }
 
 function readJson(path: string): Record<string, unknown> {
@@ -84,10 +145,14 @@ function sameEntry(a: unknown, b: McpServerEntry): boolean {
 
 export function getMcpStatus(p: McpPaths, l: McpLaunch): McpClientStatus[] {
   const entry = buildServerEntry(l)
-  return (['cursor', 'claude-desktop', 'claude-code'] as McpClientId[]).map((id) => {
+  return (['cursor', 'claude-desktop', 'claude-code', 'codex'] as McpClientId[]).map((id) => {
     const configPath = clientConfigPath(id, p)
     let connected = false
     try {
+      if (id === 'codex') {
+        connected = existsSync(configPath) && codexConnected(readFileSync(configPath, 'utf-8'), entry)
+        return { id, label: LABELS[id], configPath, detected: isDetected(id, configPath, p), connected }
+      }
       const servers = readJson(configPath).mcpServers as Record<string, unknown> | undefined
       connected = sameEntry(servers?.[MCP_SERVER_NAME], entry)
     } catch {
@@ -103,6 +168,11 @@ export function connectMcp(ids: McpClientId[], p: McpPaths, l: McpLaunch): McpCo
   return ids.map((id) => {
     const configPath = clientConfigPath(id, p)
     try {
+      if (id === 'codex') {
+        const current = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : ''
+        writeTextAtomic(configPath, upsertCodexBlock(current, entry))
+        return { id, label: LABELS[id], ok: true }
+      }
       const cfg = readJson(configPath)
       const servers = (cfg.mcpServers && typeof cfg.mcpServers === 'object' ? cfg.mcpServers : {}) as Record<string, unknown>
       servers[MCP_SERVER_NAME] = entry
@@ -120,6 +190,12 @@ export function disconnectMcp(ids: McpClientId[], p: McpPaths): McpConnectResult
     const configPath = clientConfigPath(id, p)
     try {
       if (!existsSync(configPath)) return { id, label: LABELS[id], ok: true }
+      if (id === 'codex') {
+        const current = readFileSync(configPath, 'utf-8')
+        const next = stripCodexBlock(current)
+        if (next !== current) writeTextAtomic(configPath, next)
+        return { id, label: LABELS[id], ok: true }
+      }
       const cfg = readJson(configPath)
       const servers = cfg.mcpServers as Record<string, unknown> | undefined
       if (servers && MCP_SERVER_NAME in servers) {
