@@ -274,7 +274,7 @@ async function createToolHandler(deps: McpDeps, args: Record<string, unknown>): 
     howToTest: res.howToTest,
     binary: res.binary,
     manifestErrors,
-    next: 'Call validate_tool, then tell the user to open Tools Hub and press Install to test (workspace tools are live-linked).',
+    next: 'Call validate_tool, then dev_install so the tool is ready to test in the host app (workspace tools are live-linked). Publishing is the user\'s decision.',
   }
 }
 
