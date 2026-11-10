@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Bot, Check, Copy } from 'lucide-react'
+import { Bot, Check, Copy, ExternalLink } from 'lucide-react'
+import { CopyAiPromptButton } from './CopyAiPromptButton'
 import type { McpClientStatus, McpClientId } from '../../../shared/authoring-types'
 
 export function ConnectAiSection() {
@@ -62,6 +63,27 @@ export function ConnectAiSection() {
             </button>
           </div>
         ))}
+
+        <div className="px-3 py-2 space-y-1.5">
+          <div className="flex items-center gap-3">
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-white/70">ChatGPT</p>
+              <p className="text-[10px] text-white/30">Chat only: no direct connection</p>
+            </div>
+            <button
+              onClick={() => window.api.openUrl('https://chatgpt.com/')}
+              className="flex items-center gap-1 text-xs text-white/40 hover:text-white/70 transition-colors"
+            >
+              Open <ExternalLink size={10} />
+            </button>
+          </div>
+          <ol className="text-[10px] text-white/30 list-decimal pl-4 space-y-0.5">
+            <li>Copy the prompt and paste it into ChatGPT.</li>
+            <li>Describe your tool and download the .zip it makes.</li>
+            <li>Drop the zip onto this window to import it.</li>
+          </ol>
+          <CopyAiPromptButton subtle />
+        </div>
       </div>
 
       {error && <p className="mt-2 text-[10px] text-red-400">{error}</p>}
