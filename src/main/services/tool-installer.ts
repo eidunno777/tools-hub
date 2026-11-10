@@ -17,6 +17,12 @@ import { installFigmaPlugin } from './install-strategies/figma-plugin'
 import { installHoudiniPackage } from './install-strategies/houdini-package'
 import { installOsTool } from './install-strategies/os-tool'
 import { installBundle } from './install-strategies/bundle'
+import { applyLinks, clearLinks, linkMappings, type LinkMapping } from './dev-link'
+
+function doneMessage(link?: { linked: boolean; note?: string }): string {
+  if (link?.linked) return 'Installed (live link to your workspace)'
+  return link?.note ?? 'Installed!'
+}
 
 function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
   window.webContents.send('install-progress', progress)
@@ -78,6 +84,8 @@ export async function installTool(
   /** Local path already resolved via the tool's configured source (Settings). */
   resolvedSource?: string | null
 ): Promise<InstallResult> {
+  // Workspace tools are live-linked into the host so edits show up without reinstalling.
+  const devLink = tool._sourceType === 'workspace' && !!tool._toolDir
   try {
     // Enforce minManagerVersion before touching the filesystem
     if (tool.minManagerVersion) {
@@ -213,20 +221,26 @@ export async function installTool(
             : `Unknown target "${tool.target}" for host "${tool.host}"`
         )
       }
+      const hostMaps = devLink ? linkMappings(tool, tool._toolDir!, dir) : []
+      clearLinks(hostMaps)
       sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
       installHostFiles(tool, installSource, dir)
-      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Installed!' })
+      const hostLink = devLink ? applyLinks(hostMaps) : undefined
+      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: doneMessage(hostLink) })
       upsertLedgerEntry({
         toolId: tool.id,
         version: tool.version,
         hostId: tool.host,
         hostVersion: hostVersionLabel(appPath),
         installPath: dir,
+        linked: hostLink?.linked || undefined,
       })
-      return { success: true }
+      return { success: true, linked: hostLink?.linked, note: hostLink?.note }
     }
 
     const installDir = resolveInstallPath(tool.toolType, appPath, tool.isScriptUIPanel)
+    const maps: LinkMapping[] = devLink ? linkMappings(tool, tool._toolDir!, installDir) : []
+    clearLinks(maps)
 
     sendProgress(window, {
       toolId: tool.id,
@@ -269,11 +283,12 @@ export async function installTool(
         throw new Error(`Unknown tool type: ${tool.toolType}`)
     }
 
+    const link = devLink ? applyLinks(maps) : undefined
     sendProgress(window, {
       toolId: tool.id,
       progress: 100,
       stage: 'done',
-      message: 'Installed!'
+      message: doneMessage(link)
     })
 
     // Record the install in the ledger so subsequent update checks use
@@ -286,9 +301,10 @@ export async function installTool(
       hostId: ht?.hostId ?? 'os',
       hostVersion,
       installPath: installDir || undefined,
+      linked: link?.linked || undefined,
     })
 
-    return { success: true }
+    return { success: true, linked: link?.linked, note: link?.note }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     sendProgress(window, {

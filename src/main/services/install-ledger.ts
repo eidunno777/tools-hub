@@ -31,6 +31,8 @@ export interface LedgerEntry {
   installPath?: string
   /** Ordered list of installed file paths relative to installPath. */
   files?: string[]
+  /** Installed as a live link to a workspace tool (dev install), not a copy. */
+  linked?: boolean
   installedAt: string
   updatedAt?: string
 }
@@ -78,6 +80,11 @@ function writeLedger(ledger: Ledger): void {
 /** Return all ledger entries for a tool id. */
 export function getLedgerEntries(toolId: string): LedgerEntry[] {
   return readLedger().entries.filter((e) => e.toolId === toolId)
+}
+
+/** Ids of tools currently installed as live links to a workspace source. */
+export function getLinkedToolIds(): string[] {
+  return [...new Set(readLedger().entries.filter((e) => e.linked).map((e) => e.toolId))]
 }
 
 /** Return the ledger entry for a specific (toolId, hostVersion) pair. */

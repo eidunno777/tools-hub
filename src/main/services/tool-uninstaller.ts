@@ -7,6 +7,8 @@ import type { ToolManifest, InstallResult, ManagedFileManifest } from '../../sha
 import { getDetectionPathsForVersion } from './install-detector'
 import { expandPath } from './path-resolver'
 import { removeLedgerEntry } from './install-ledger'
+import { HubConfig } from '../../shared/hub.config'
+import { removeLinkIfPresent } from './dev-link'
 
 function isWritable(dir: string): boolean {
   try {
@@ -34,6 +36,7 @@ function ensureWritable(dir: string): Promise<void> {
 
 /** Delete a file, elevating to admin if needed */
 function deleteWithElevation(filePath: string): Promise<void> {
+  if (removeLinkIfPresent(filePath)) return Promise.resolve()
   try {
     unlinkSync(filePath)
     return Promise.resolve()
@@ -60,6 +63,8 @@ function deleteWithElevation(filePath: string): Promise<void> {
 
 /** Delete a folder, elevating to admin if needed */
 function deleteFolderWithElevation(dirPath: string): Promise<void> {
+  // A dev-install link: remove only the link, never the workspace source behind it.
+  if (removeLinkIfPresent(dirPath)) return Promise.resolve()
   try {
     rmSync(dirPath, { recursive: true, force: true })
     return Promise.resolve()
@@ -201,13 +206,13 @@ export async function uninstallTool(
               if (process.platform === 'win32') {
                 execSync(`"${preAbs}"`, {
                   cwd: installRoot,
-                  env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+                  env: { ...process.env, [`${HubConfig.installerEnvVarPrefix}_QUIET`]: '1' },
                   stdio: 'ignore',
                 })
               } else {
                 execSync(`bash "${preAbs}"`, {
                   cwd: installRoot,
-                  env: { ...process.env, HZOS_INSTALLER_QUIET: '1' },
+                  env: { ...process.env, [`${HubConfig.installerEnvVarPrefix}_QUIET`]: '1' },
                   stdio: 'ignore',
                 })
               }
