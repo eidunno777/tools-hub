@@ -1,19 +1,23 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
+import { getLinkedToolIds } from './services/install-ledger'
 import { detectApps } from './services/app-detector'
 import { detectGenericHosts } from './hosts/registry'
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
+import { formatPreview, previewScripts } from './services/script-preview'
 import { loadSettings, saveSettings } from './services/settings-store'
-import { expandPath as resolveGlob } from './services/path-resolver'
-import { buildSource, buildLegacySource } from './sources/source-registry'
-import { getManifestValidationErrors } from './services/catalog-scanner'
+import { detectCloudRoots, suggestedSharedFolder } from './services/cloud-folders'
+import { buildSource } from './sources/source-registry'
+import { getManifestValidationErrors, clearValidationErrors, findSchemaPath } from './services/catalog-scanner'
+import { registerAuthoringHandlers } from './authoring-ipc'
+import { ensureWorkspace } from './services/workspace-files'
 import { HubConfig } from '../shared/hub.config'
-import type { Catalog, ToolManifest, CategoryInfo, DetectedApps } from '../shared/types'
+import type { Catalog, ToolManifest, CategoryInfo, DetectedApps, InstallResult } from '../shared/types'
 import type { HubSettings, ToolSource } from '../shared/settings-types'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -42,6 +46,8 @@ async function ensureDetectedApps(): Promise<DetectedApps> {
   return detectingApps
 }
 let scanInFlight = false
+let lastScanAt = 0
+const FOCUS_RESCAN_MIN_MS = 30_000
 let rescanTimer: ReturnType<typeof setInterval> | null = null
 
 // ─── Disk cache ───────────────────────────────────────────────────────────────
@@ -130,23 +136,17 @@ function isSafeUrl(url: string): boolean {
 export function detectDefaultSources(): ToolSource[] {
   const candidates: ToolSource[] = []
 
-  const defaultPaths =
-    process.platform === 'win32'
-      ? [HubConfig.defaultSourcePaths.windows]
-      : [HubConfig.defaultSourcePaths.mac]
-
-  for (const raw of defaultPaths) {
-    const resolved = resolveGlob(raw)
-    if (resolved && existsSync(resolved)) {
-      candidates.push({
-        id: slugify(resolved),
-        type: 'folder',
-        path: resolved,
-        label: basename(resolved),
-        enabled: true,
-        trust: 'trusted',
-      })
-    }
+  for (const root of detectCloudRoots()) {
+    const shared = suggestedSharedFolder(root)
+    if (!existsSync(shared)) continue
+    candidates.push({
+      id: slugify(shared),
+      type: 'folder',
+      path: shared,
+      label: `${HubConfig.sharedFolderName} (${root.provider})`,
+      enabled: true,
+      trust: 'untrusted',
+    })
   }
 
   return candidates
@@ -196,12 +196,7 @@ async function runDriveScan(notify = false): Promise<void> {
   const settings = loadSettings()
   const activeConfigs = settings.sources.filter((s) => s.enabled)
 
-  // Build source services from settings. Fall back to legacy Drive path if none configured.
-  let sources = activeConfigs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
-  if (sources.length === 0) {
-    const legacy = buildLegacySource()
-    if (legacy) sources = [legacy]
-  }
+  const sources = activeConfigs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
 
   if (sources.length === 0) {
     console.warn('[catalog] No sources configured or reachable — skipping scan')
@@ -210,6 +205,8 @@ async function runDriveScan(notify = false): Promise<void> {
 
   try {
     const t0 = Date.now()
+    lastScanAt = t0
+    clearValidationErrors()
 
     const scanPromise = Promise.all(sources.map((s) => s.list())).then((results) => results.flat())
     const timeout = new Promise<null>((resolve) =>
@@ -274,7 +271,18 @@ async function runDriveScan(notify = false): Promise<void> {
 
 // ─── IPC handlers ─────────────────────────────────────────────────────────────
 
+/** Create the workspace folder and (re)write its AI instruction files. Never throws. */
+function prepareWorkspace(path: string | undefined): void {
+  if (!path) return
+  try {
+    ensureWorkspace(path, { schemaPath: findSchemaPath() })
+  } catch (err) {
+    console.warn('[workspace] Could not prepare workspace:', err)
+  }
+}
+
 export function registerIpcHandlers(): void {
+  prepareWorkspace(loadSettings().workspacePath)
   ipcMain.handle('get-catalog', async () => {
     const t0 = Date.now()
     const c = loadCatalog()
@@ -300,6 +308,8 @@ export function registerIpcHandlers(): void {
     return result
   })
 
+  ipcMain.handle('get-linked-tools', () => getLinkedToolIds())
+
   ipcMain.handle('check-per-version-status', async (_, toolId: string) => {
     const t0 = Date.now()
     const cat = loadCatalog()
@@ -312,34 +322,21 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('install-tool', async (event, toolId: string, appPath?: string) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window) return { success: false, error: 'No window found' }
+    return performInstall(window, toolId, appPath)
+  })
+
+  async function performInstall(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!tool) return { success: false, error: 'Tool not found' }
-    const window = BrowserWindow.fromWebContents(event.sender)
-    if (!window) return { success: false, error: 'No window found' }
-
-    // Warn before running scripts from untrusted sources
-    if (tool._sourceTrust === 'untrusted' &&
-        (tool.toolType === 'os_tool' || tool.toolType === 'bundle')) {
-      const { response } = await dialog.showMessageBox(window, {
-        type: 'warning',
-        buttons: ['Install anyway', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1,
-        title: 'Untrusted Source',
-        message: `"${tool.name}" comes from an untrusted source and will run installer scripts on your machine.`,
-        detail: `Source: ${tool._sourceId ?? 'unknown'}\n\nOnly install tools from sources you trust.`,
-      })
-      if (response === 1) return { success: false, error: 'Cancelled by user' }
-    }
 
     // Resolve files through the source this tool came from (Settings-linked
     // folders, GitHub, or the legacy default). The bundled catalog no longer
     // carries toolsBasePath, so the old lookup can't find anything.
     const configs = loadSettings().sources.filter((s) => s.enabled)
     const candidates = configs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
-    const legacy = buildLegacySource()
-    if (legacy) candidates.push(legacy)
     const ordered = [
       ...candidates.filter((s) => s.id === tool._sourceId),
       ...candidates.filter((s) => s.id !== tool._sourceId)
@@ -350,8 +347,27 @@ export function registerIpcHandlers(): void {
       if (resolvedSource) break
     }
 
+    // Untrusted sources: show exactly what will run before anything is executed.
+    if (tool._sourceTrust === 'untrusted' &&
+        (tool.toolType === 'os_tool' || tool.toolType === 'bundle')) {
+      const dir = resolvedSource && existsSync(resolvedSource) && statSync(resolvedSource).isDirectory() ? resolvedSource : null
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        buttons: ['Install anyway', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Untrusted Source',
+        message: `"${tool.name}" comes from an untrusted source and will run scripts on your machine.`,
+        detail:
+          `Source: ${tool._sourceId ?? 'unknown'}\n\n` +
+          `${formatPreview(previewScripts(tool, dir))}\n\n` +
+          'Only install tools from sources you trust. You can trust a source in Settings.',
+      })
+      if (response === 1) return { success: false, error: 'Cancelled by user' }
+    }
+
     return installTool(tool, appPath, window, cat, resolvedSource)
-  })
+  }
 
   ipcMain.handle('uninstall-tool', async (_, toolId: string, appPath?: string) => {
     const cat = loadCatalog()
@@ -390,11 +406,14 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
     saveSettings(settings)
+    prepareWorkspace(settings.workspacePath)
     // Invalidate catalog and detected-apps cache so changes take effect
     catalog = null
     detectedApps = null
-    return settings
+    return loadSettings()
   })
+
+  ipcMain.handle('get-default-workspace-path', (): string => join(app.getPath('documents'), HubConfig.workspaceFolderName))
 
   ipcMain.handle('detect-default-sources', (): ToolSource[] => {
     return detectDefaultSources()
@@ -426,6 +445,29 @@ export function registerIpcHandlers(): void {
       return { success: false, error: 'Update URL must use https' }
     }
     return downloadAndInstallUpdate(downloadUrl, version)
+  })
+
+  registerAuthoringHandlers({
+    getTools: () => loadCatalog().tools,
+    install: async (toolId, appPath) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (!win) return { success: false, error: 'Tools Hub has no open window. Ask the user to open it.' }
+      return performInstall(win, toolId, appPath)
+    },
+    rescan: async () => {
+      // Wait out any scan already running so the fresh result isn't clobbered.
+      scanInFlight = true
+      try {
+        await runDriveScan(true)
+      } finally {
+        scanInFlight = false
+      }
+    },
+  })
+
+  // Pick up edits made in the workspace while the app was in the background.
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastScanAt > FOCUS_RESCAN_MIN_MS) triggerBackgroundScan()
   })
 
   // ─── Periodic background rescan (every 5 min) ────────────────────────────

@@ -20,7 +20,7 @@ export type ToolType =
   | 'host_tool'
   /**
    * `bundle` — a manifest-tracked install bundle living at a flat
-   * install root (e.g. ~/Applications/Motion Lab/). Used for
+   * install root (e.g. ~/Applications/My App/). Used for
    * full applications, not just plugins. See
    * src/main/services/install-strategies/bundle.ts.
    */
@@ -51,7 +51,7 @@ export interface PlatformPath {
 }
 
 /**
- * Runtime requirements gated by VR-Art-Tools BEFORE invoking the
+ * Runtime requirements gated by the hub BEFORE invoking the
  * bundle install. Currently only Node version range; extend as we
  * add more.
  */
@@ -62,9 +62,8 @@ export interface BundleRequirements {
 
 /**
  * Shape of `.install-manifest.json` that ships inside every bundle.
- * Produced by `HzOS-Motion-System/scripts/build-install-bundle.mjs`
- * and consumed by both VR-Art-Tools' bundle strategy and the
- * standalone `apply-manifest-diff.mjs` helper.
+ * Produced by the bundle's own build script and consumed by the hub's
+ * bundle install strategy.
  */
 export interface ManagedFileManifest {
   schemaVersion: number
@@ -82,6 +81,22 @@ export interface ToolManifest {
   _sourceId?: string
   /** Runtime field — trust level of the source this tool came from. */
   _sourceTrust?: 'trusted' | 'untrusted'
+  /** Runtime field — kind of source this tool came from. */
+  _sourceType?: 'folder' | 'github' | 'workspace'
+  /** Runtime field — absolute path of the tool folder (folder/workspace sources). */
+  _toolDir?: string
+  /** Runtime field — tool lives in the user's workspace and has not been published. */
+  _draft?: boolean
+  /** Runtime field — workspace copy differs from the published copy. */
+  _dirty?: boolean
+  /** Runtime field — version of the published copy, when one exists. */
+  _publishedVersion?: string
+  /** ISO timestamp written at publish time. */
+  publishedAt?: string
+  /** Author recorded at publish time. */
+  publishedBy?: string
+  /** Optional sha256 of the download asset (GitHub sources). */
+  sha256?: string
   description: string
   category: ToolCategory
   toolType: ToolType
@@ -172,6 +187,8 @@ export interface DetectedApps {
 export interface ToolState {
   tool: ToolManifest
   installStatus: InstallStatus
+  /** Installed as a live link to the workspace source (dev install). */
+  linked?: boolean
   installProgress?: number
   installMessage?: string
   error?: string
@@ -182,6 +199,10 @@ export interface ToolState {
 export interface InstallResult {
   success: boolean
   error?: string
+  /** Installed as a live link to the workspace source. */
+  linked?: boolean
+  /** Non-fatal message, e.g. why a link fell back to a copy. */
+  note?: string
 }
 
 export interface InstallProgress {

@@ -21,6 +21,8 @@ export function useTools() {
       setCatalog(cat)
       setDetectedApps(apps)
 
+      const linkedIds = new Set(await window.api.getLinkedTools())
+
       // Check install status for each tool
       const states: ToolState[] = await Promise.all(
         cat.tools.map(async (tool) => {
@@ -28,7 +30,7 @@ export function useTools() {
           const versionStatus = tool.requiresAppVersion
             ? ((await window.api.checkPerVersionStatus(tool.id)) as Record<string, InstallStatus>)
             : undefined
-          return { tool, installStatus: status, versionStatus }
+          return { tool, installStatus: status, versionStatus, linked: linkedIds.has(tool.id) }
         })
       )
 
@@ -60,6 +62,11 @@ export function useTools() {
 
           if (progress.stage === 'done') {
             toast.success(`${ts.tool.name} installed`)
+            window.api.getLinkedTools().then((ids) => {
+              setToolStates((p) =>
+                p.map((t) => (t.tool.id === ts.tool.id ? { ...t, linked: ids.includes(t.tool.id) } : t))
+              )
+            })
             // Refresh per-version status after install
             if (ts.tool.requiresAppVersion) {
               window.api.checkPerVersionStatus(ts.tool.id).then((vs) => {
@@ -138,6 +145,8 @@ export function useTools() {
             : ts
         )
       )
+    } else if (result.note) {
+      toast.info(result.note, { duration: 8000 })
     }
   }, [])
 
@@ -170,10 +179,11 @@ export function useTools() {
         ? ((await window.api.checkPerVersionStatus(toolId)) as Record<string, InstallStatus>)
         : undefined
 
+      const linkedIds = await window.api.getLinkedTools()
       setToolStates((prev) =>
         prev.map((t) =>
           t.tool.id === toolId
-            ? { ...t, installStatus: status, versionStatus, installMessage: undefined }
+            ? { ...t, installStatus: status, versionStatus, installMessage: undefined, linked: linkedIds.includes(toolId) }
             : t
         )
       )

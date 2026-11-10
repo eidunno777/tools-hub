@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
-import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle } from 'lucide-react'
+import { ConnectAiSection } from './ConnectAiSection'
+import { X, Plus, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle, Hammer } from 'lucide-react'
+import { toast } from 'sonner'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
 const HOST_LABELS: Record<string, string> = {
@@ -55,6 +57,23 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
     }
   }, [onSourcesChanged])
 
+  const fixManifest = useCallback(
+    async (manifestPath: string) => {
+      const res = await window.api.repairManifest(manifestPath)
+      if (!res.ok) {
+        toast.error(res.error)
+      } else if (res.changed.length === 0) {
+        toast.error('Nothing could be fixed automatically. Edit the manifest by hand.')
+      } else if (res.remainingErrors.length) {
+        toast.warning(`Fixed ${res.changed.join(', ')}. ${res.remainingErrors.length} issue(s) remain.`)
+      } else {
+        toast.success(`Fixed ${res.changed.join(', ')}`)
+      }
+      reload() // the main process already rescanned, which refreshes the catalog
+    },
+    [reload]
+  )
+
   const addFolder = useCallback(async () => {
     const path = await window.api.openFolderDialog()
     if (!path || !settings) return
@@ -67,7 +86,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
       path,
       label: folderName,
       enabled: true,
-      trust: 'trusted',
+      trust: 'untrusted',
     }
     await persist({ ...settings, sources: [...settings.sources, newSource] })
   }, [settings, persist])
@@ -149,6 +168,88 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
+          {/* Workspace & publishing */}
+          <section>
+            <div className="flex items-center gap-2 mb-3">
+              <Hammer size={13} className="text-white/40" />
+              <h3 className="text-xs font-semibold text-white/50 uppercase tracking-wider">
+                Workspace &amp; Publishing
+              </h3>
+            </div>
+            <p className="text-[10px] text-white/30 mb-3">
+              Your private folder for tools you are making. Publish copies a tool to a shared folder and bumps its version.
+            </p>
+
+            <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
+              <p className="text-[10px] text-white/30">Workspace folder</p>
+              <p className="text-xs text-white/70 break-all">
+                {settings?.workspacePath || <span className="text-white/30">Not set</span>}
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={async () => {
+                    const path = await window.api.openFolderDialog()
+                    if (path && settings) await persist({ ...settings, workspacePath: path })
+                  }}
+                  className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  {settings?.workspacePath ? 'Change…' : 'Choose…'}
+                </button>
+                {settings?.workspacePath && (
+                  <>
+                    <button
+                      onClick={() => window.api.openWorkspaceFolder()}
+                      className="text-xs text-white/40 hover:text-white/70 transition-colors"
+                    >
+                      Open
+                    </button>
+                    <button
+                      onClick={() => settings && persist({ ...settings, workspacePath: undefined })}
+                      className="text-xs text-white/30 hover:text-red-400 transition-colors"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1">
+              <label className="text-[10px] text-white/30">Author name</label>
+              <input
+                key={settings?.authorName ?? ''}
+                type="text"
+                placeholder="Your name"
+                defaultValue={settings?.authorName ?? ''}
+                onBlur={(e) => {
+                  if (!settings) return
+                  const v = e.target.value.trim()
+                  if (v !== (settings.authorName ?? '')) persist({ ...settings, authorName: v || undefined })
+                }}
+                className="w-full text-xs bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
+              />
+            </div>
+
+            <div className="mt-3 space-y-1">
+              <label className="text-[10px] text-white/30">Publish to</label>
+              <select
+                value={settings?.defaultPublishTarget ?? ''}
+                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined })}
+                className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
+              >
+                <option value="">First shared folder</option>
+                {settings?.sources
+                  .filter((s) => s.type === 'folder')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label || s.path}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </section>
+          <ConnectAiSection />
+
           {/* Tool Sources */}
           <section>
             <div className="flex items-center justify-between mb-3">
@@ -218,7 +319,9 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 >
                   {source.type === 'github'
                     ? <Github size={14} className="mt-0.5 shrink-0 text-purple-400/70" />
-                    : <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
+                    : source.type === 'workspace'
+                      ? <Hammer size={14} className="mt-0.5 shrink-0 text-blue-300/70" />
+                      : <FolderOpen size={14} className="mt-0.5 shrink-0 text-white/40" />
                   }
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -230,9 +333,14 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                           GitHub
                         </span>
                       )}
+                      {source.type === 'workspace' && (
+                        <span className="text-[9px] px-1 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                          Workspace
+                        </span>
+                      )}
                     </div>
                     <p className="text-[10px] text-white/30 truncate mt-0.5">
-                      {source.type === 'folder' ? source.path : source.githubRepo}
+                      {source.type === 'github' ? source.githubRepo : source.path}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -252,8 +360,9 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                     </button>
                     <button
                       onClick={() => removeSource(source.id)}
-                      className="text-white/20 hover:text-red-400 transition-colors"
-                      title="Remove"
+                      disabled={source.type === 'workspace'}
+                      className="text-white/20 hover:text-red-400 transition-colors disabled:opacity-20 disabled:hover:text-white/20"
+                      title={source.type === 'workspace' ? 'Clear the workspace folder above to remove' : 'Remove'}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -275,9 +384,18 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
                 {manifestErrors.map((e, i) => (
                   <div key={i} className="rounded-md bg-amber-500/5 border border-amber-500/15 p-2">
-                    <p className="text-[9px] text-amber-400/60 truncate font-mono" title={e.path}>
-                      {e.path.split(/[\\/]/).slice(-2).join('/')}
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <p className="flex-1 text-[9px] text-amber-400/60 truncate font-mono" title={e.path}>
+                        {e.path.split(/[\\/]/).slice(-2).join('/')}
+                      </p>
+                      <button
+                        onClick={() => fixManifest(e.path)}
+                        className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/25 text-[9px] text-amber-200 hover:bg-amber-500/25"
+                        title="Re-detect and fill in missing or invalid fields"
+                      >
+                        Fix
+                      </button>
+                    </div>
                     {e.errors.map((err, j) => (
                       <p key={j} className="text-[9px] text-amber-300/50 mt-0.5">• {err}</p>
                     ))}

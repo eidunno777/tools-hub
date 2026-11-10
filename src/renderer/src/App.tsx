@@ -1,10 +1,16 @@
-import { useState, useEffect } from 'react'
-import { Toaster } from 'sonner'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { Toaster, toast } from 'sonner'
+import { Upload } from 'lucide-react'
+import { ImportConfirmModal, type ConfirmItem } from './components/ImportConfirmModal'
+import { NeedsSetupSection } from './components/NeedsSetupSection'
+import { useUnmanaged } from './hooks/useUnmanaged'
 import { AppHeader } from './components/AppHeader'
 import { CategorySection } from './components/CategorySection'
 import { UpdateBanner } from './components/UpdateBanner'
 import { SettingsPanel } from './components/SettingsPanel'
 import { OnboardingModal } from './components/OnboardingModal'
+import { NewToolModal } from './components/NewToolModal'
+import { CopyAiPromptButton } from './components/CopyAiPromptButton'
 import { useTools } from './hooks/useTools'
 import type { HubSettings } from '../../shared/settings-types'
 
@@ -12,8 +18,80 @@ export default function App() {
   const { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool } = useTools()
   const [appVersion, setAppVersion] = useState<string>('')
   const [showSettings, setShowSettings] = useState(false)
+  const [showNewTool, setShowNewTool] = useState(false)
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(true)
+  const { items: unmanaged, reload: reloadUnmanaged } = useUnmanaged()
+  const [confirm, setConfirm] = useState<{ items: ConfirmItem[]; mode: 'import' | 'in-place' } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const needsSetupRef = useRef<HTMLDivElement>(null)
+
+  /** Analyse paths (dropped or picked) and open the confirm form. */
+  const addPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return
+      const s = await window.api.getSettings()
+      if (!s.workspacePath) {
+        toast.error('Choose a workspace folder first.')
+        setShowSettings(true)
+        return
+      }
+      const res = await window.api.analyzeImport(paths)
+      if (!res.ok) {
+        toast.error(res.error)
+        return
+      }
+      setConfirm({ items: res.items, mode: 'import' })
+    },
+    []
+  )
+
+  const pickAndAdd = useCallback(
+    async (mode: 'files' | 'folder') => {
+      addPaths(await window.api.pickImportPaths(mode))
+    },
+    [addPaths]
+  )
+
+  // Window-level drop zone. dragenter/leave fire per child element, so count depth.
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth++
+      setDragging(true)
+    }
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      const paths = Array.from(e.dataTransfer?.files ?? [])
+        .map((f) => window.api.getPathForFile(f))
+        .filter(Boolean)
+      addPaths(paths)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [addPaths])
 
   useEffect(() => {
     window.api.getAppVersion().then(setAppVersion).catch(() => {})
@@ -34,6 +112,7 @@ export default function App() {
   }
 
   const handleSourcesChanged = () => {
+    window.api.getSettings().then(setSettings).catch(() => {})
     refresh()
   }
 
@@ -62,10 +141,48 @@ export default function App() {
         />
       )}
 
+      {showNewTool && <NewToolModal onClose={() => setShowNewTool(false)} />}
+
+      {confirm && (
+        <ImportConfirmModal
+          items={confirm.items}
+          mode={confirm.mode}
+          onClose={() => {
+            // The main process rescans after each write, which refreshes the catalog.
+            setConfirm(null)
+            reloadUnmanaged()
+          }}
+        />
+      )}
+
+      {dragging && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 pointer-events-none">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-blue-400/60 px-16 py-12 text-blue-200">
+            <Upload size={28} />
+            <p className="text-sm font-medium">Drop to add tools</p>
+            <p className="text-[11px] text-white/40">Folders, scripts, plugins or zip files</p>
+          </div>
+        </div>
+      )}
+
       <UpdateBanner />
-      <AppHeader onRefresh={refresh} onOpenSettings={() => setShowSettings(true)} />
+      <AppHeader
+        onRefresh={refresh}
+        onOpenSettings={() => setShowSettings(true)}
+        onNewTool={() => setShowNewTool(true)}
+        onAddExisting={pickAndAdd}
+        needsSetupCount={unmanaged.length}
+        onShowNeedsSetup={() => needsSetupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+      />
 
       <div className="flex-1 overflow-y-auto px-4 pb-6">
+        <div ref={needsSetupRef}>
+          <NeedsSetupSection
+            items={unmanaged}
+            onGenerate={(item) => setConfirm({ items: [item], mode: 'in-place' })}
+            onChanged={reloadUnmanaged}
+          />
+        </div>
         {categories.map((category) => {
           const categoryTools = toolStates.filter((t) => t.tool.category === category.id)
           if (categoryTools.length === 0) return null
@@ -81,15 +198,24 @@ export default function App() {
             />
           )
         })}
-        {categories.length === 0 && (
+        {toolStates.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-white/30">
-            <p className="text-sm">No tools in catalog</p>
-            <button
-              onClick={() => setShowSettings(true)}
-              className="mt-3 text-xs text-blue-400 hover:text-blue-300 transition-colors"
-            >
-              Add a tool source in Settings →
-            </button>
+            <p className="text-sm">No tools yet</p>
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <button
+                onClick={() => setShowNewTool(true)}
+                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                Create your first tool →
+              </button>
+              <button
+                onClick={() => setShowSettings(true)}
+                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                Add a shared folder or GitHub source →
+              </button>
+              <CopyAiPromptButton subtle />
+            </div>
           </div>
         )}
       </div>
