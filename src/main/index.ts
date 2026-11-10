@@ -74,22 +74,43 @@ function createWindow(): BrowserWindow {
   return mainWindow
 }
 
-app.whenReady().then(() => {
-  app.setAppUserModelId(HubConfig.appId)
+// An AI app (ChatGPT/Codex, Claude, Cursor) launches this exe with mcp-server.js to serve MCP over
+// stdio, which only works under ELECTRON_RUN_AS_NODE=1 (a GUI-subsystem Electron process can't read
+// piped stdin on Windows). If a client drops that env var we'd otherwise boot the whole app and pop
+// a window every time the client starts, so exit quietly instead.
+const mcpScript = process.argv.find((a) => /[\\/]mcp-server\.js$/i.test(a))
 
-  migrateLegacyUserData()
-  registerIpcHandlers()
-  createWindow()
+if (mcpScript) {
+  console.error('[tools-hub] MCP server launched without ELECTRON_RUN_AS_NODE=1; exiting. Reconnect the AI app from Settings.')
+  app.exit(1)} else if (!app.requestSingleInstanceLock()) {
+  // Another Tools Hub is already running; it will focus itself.
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
+  app.whenReady().then(() => {
+    app.setAppUserModelId(HubConfig.appId)
+
+    migrateLegacyUserData()
+    registerIpcHandlers()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
     }
   })
-})
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+}
