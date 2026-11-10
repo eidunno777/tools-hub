@@ -1,20 +1,20 @@
 ---
 name: new-hub-tool
-description: Creates a new tool for Tools Hub: builds the script/plugin, writes a valid tool.manifest.json, and places it in the user's shared tools folder so it installs from the app and syncs to teammates. Use when the user wants to make, add, or register a new tool, script, plugin, preset, or template for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, or the OS.
+description: Creates a new tool for Tools Hub: builds the script/plugin, writes a valid tool.manifest.json, and places it in the user's workspace folder as a draft they can test and then Publish. Use when the user wants to make, add, or register a new tool, script, plugin, preset, or template for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, or the OS.
 ---
 
 # New hub tool
 
-The goal is one folder per tool inside the user's synced tools folder. The app discovers it on the next scan, with no rebuild.
+The goal is one folder per tool inside the user's **workspace** (private, local). The app discovers it on the next scan, shows it as a Draft, and the user clicks **Publish** to copy it to the shared folder with a version bump. If the `tools-hub` MCP server is connected, prefer its `create_tool` and `validate_tool` tools over hand-writing files.
 
 ## Steps
 
 1. **Gather (ask only what's missing):** what the tool does, the host app, and a display name. Infer the `toolType` from the host (table below).
-2. **Find the tools folder.** Read the app's `settings.json` (Windows: `%APPDATA%\<app name>\settings.json`, macOS: `~/Library/Application Support/<app name>/settings.json`; the app name is `Tools Hub` when packaged, `ewl-tools` in dev; older installs may still use `EWL Tools Manager`) and use the first enabled `folder` source `path`. If it can't be found, ask the user for the folder.
-3. **Create `<tools folder>/<Tool Name>/`** and build the tool there. Keep it simple and test-friendly. Tell the user how to try it by hand in the host app.
-4. **Write `tool.manifest.json`** in that folder. Required: `id` (kebab-case, permanent), `name`, `description`, `category`, `toolType`, `version` (start `1.0.0`), `author`, `downloadUrl` (any https URL, unused for local sources), `icon` (emoji), `installDetection`. Add `localSourcePath` set to the tool's folder name (relative to the source root). Validate against `schema/tool.manifest.v1.json`; field reference is `docs/MANIFEST.md`.
+2. **Find the workspace.** If the current folder already contains `AGENTS.md` and `tool.manifest.schema.json`, it is the workspace. Otherwise read the app's `settings.json` (Windows: `%APPDATA%\<app name>\settings.json`, macOS: `~/Library/Application Support/<app name>/settings.json`; the app name is `Tools Hub` when packaged, `ewl-tools` in dev) and use `workspacePath`. If it isn't set, ask the user to choose a workspace in Settings, or for the folder.
+3. **Create `<workspace>/<Tool Name>/`** and build the tool there. Keep it simple and test-friendly. Tell the user how to try it by hand in the host app.
+4. **Write `tool.manifest.json`** in that folder. Required: `id` (kebab-case, permanent), `name`, `description`, `category`, `toolType`, `version` (start `1.0.0`), `author`, `downloadUrl` (any https URL, unused for local sources), `icon` (emoji), `installDetection`. Do not set `_draft` or `publishedAt`; the hub manages them. Validate against `schema/tool.manifest.v1.json`; field reference is `docs/MANIFEST.md`.
 5. **Verify:** `installDetection.relativePath` must match an installed file name, and the JSON must parse.
-6. **Tell the user:** open Tools Hub, press Rescan, and install the tool from its card. If the folder is shared (Drive/Dropbox/network), teammates get it automatically.
+6. **Tell the user:** open Tools Hub, press Rescan, and click **Install** on the Draft card to test (workspace tools are live-linked into the host, so later edits show up immediately). When happy, click **Publish**; teammates who share that folder see an Update badge.
 
 ## Host to toolType
 
@@ -47,11 +47,11 @@ Set `host` (adapter id) and `target`. Files install as: `fileName` → that sing
 
 ## Updating an existing tool
 
-Edit the files and **bump `version`** in its manifest. Users then see an Update button. Never change `id`.
+Edit the files in the workspace. Publish bumps `version` automatically (patch by default), so don't bump it by hand unless asked. Never change `id`.
 
-## Optional: a repo per tool
+## Optional: git
 
-If the user wants version control or GitHub sharing, `git init` inside the tool folder, or publish to GitHub and have teammates add the repo as a GitHub source (Settings).
+Git is optional and invisible to the hub. See `docs/GIT-RECIPE.md`.
 
 ## Rules
 

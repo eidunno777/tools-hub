@@ -26,5 +26,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: AI docs in sync
+        run: npx tsx scripts/build-ai-docs.ts --check
+
       - name: Run tests
         run: npm test
