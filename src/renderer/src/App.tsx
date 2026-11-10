@@ -132,7 +132,7 @@ export default function App() {
   const canPublish = !!settings?.sources.some((s) => s.type === 'folder' && s.enabled)
 
   return (
-    <AuthoringContext.Provider value={{ canPublish }}>
+    <AuthoringContext.Provider value={{ canPublish, refreshSources: handleSourcesChanged }}>
     <div className="h-screen flex flex-col text-white" style={{ background: '#000000' }}>
       {showOnboarding && (
         <OnboardingModal onComplete={handleOnboardingComplete} />

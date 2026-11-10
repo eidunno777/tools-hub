@@ -60,11 +60,15 @@ export function ToolAuthoringBar({ tool }: { tool: ToolManifest }) {
   return (
     <>
       <div className="mt-2 ml-14 flex flex-wrap gap-1.5">
-        {canPublish && (
           <button
             onClick={() => setPublishing(true)}
+            title={
+              canPublish
+                ? 'Copy this tool to your shared folder so teammates (or your other computers) get it'
+                : 'Share this tool: choose a shared folder to publish it to'
+            }
             className={
-              needsPublish
+              canPublish && needsPublish
                 ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/25 transition-colors cursor-pointer'
                 : BTN
             }
@@ -72,7 +76,6 @@ export function ToolAuthoringBar({ tool }: { tool: ToolManifest }) {
             <Upload size={10} />
             <span>Publish</span>
           </button>
-        )}
         <button onClick={() => window.api.openToolFolder(tool.id)} className={BTN} title="Open the tool folder">
           <FolderOpen size={10} />
           <span>Open folder</span>

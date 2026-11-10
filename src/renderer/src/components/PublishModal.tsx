@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Loader2, X, Upload, AlertTriangle } from 'lucide-react'
+import { Loader2, X, Upload, AlertTriangle, FolderOpen, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ToolManifest } from '../../../shared/types'
 import type { BumpKind } from '../../../shared/authoring-types'
 import { bumpSemver } from '../../../shared/semver'
+import type { HubSettings, ToolSource } from '../../../shared/settings-types'
+import { useAuthoring } from '../hooks/authoring-context'
 
 interface Props {
   tool: ToolManifest
@@ -23,8 +25,14 @@ export function PublishModal({ tool, onClose }: Props) {
   const [error, setError] = useState<{ code: string; message: string; details?: string[] } | null>(null)
   const [diff, setDiff] = useState<{ published: boolean; added: string[]; removed: string[]; modified: string[] } | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
+  const [settings, setSettings] = useState<HubSettings | null>(null)
+  const { refreshSources } = useAuthoring()
+
+  const folders = (settings?.sources ?? []).filter((s) => s.type === 'folder' && s.enabled && s.path)
+  const target = folders.find((s) => s.id === settings?.defaultPublishTarget) ?? folders[0]
 
   useEffect(() => {
+    window.api.getSettings().then(setSettings)
     window.api.getToolDiff(tool.id).then((d) => d.ok && setDiff(d))
     window.api.validateTool(tool.id).then((v) => {
       if (!v.ok) return
@@ -64,6 +72,33 @@ export function PublishModal({ tool, onClose }: Props) {
     }
   }
 
+  const addSharedFolder = async () => {
+    const path = await window.api.openFolderDialog()
+    if (!path || !settings) return
+    const existing = settings.sources.find((s) => s.path === path)
+    const label = path.split(/[\\/]/).pop() ?? path
+    const source: ToolSource = existing ?? {
+      id: path.replace(/[^a-zA-Z0-9]/g, '-').replace(/-+/g, '-').toLowerCase().slice(-40),
+      type: 'folder',
+      path,
+      label,
+      enabled: true,
+      trust: 'untrusted',
+    }
+    const saved = await window.api.setSettings({
+      ...settings,
+      sources: existing ? settings.sources.map((s) => (s.id === existing.id ? { ...s, enabled: true } : s)) : [...settings.sources, source],
+      defaultPublishTarget: source.id,
+    })
+    setSettings(saved)
+    refreshSources()
+  }
+
+  const chooseTarget = async (id: string) => {
+    if (!settings) return
+    setSettings(await window.api.setSettings({ ...settings, defaultPublishTarget: id }))
+  }
+
   const changes = diff ? diff.added.length + diff.removed.length + diff.modified.length : 0
 
   return (
@@ -85,6 +120,58 @@ export function PublishModal({ tool, onClose }: Props) {
         </div>
 
         <div className="px-5 py-4 space-y-4">
+          {settings && !target && (
+            <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-4 py-4 text-center">
+              <Users size={18} className="mx-auto mb-2 text-white/30" />
+              <p className="text-xs font-medium text-white/80">No shared folder yet</p>
+              <p className="text-[11px] text-white/40 mt-1 text-balance">
+                Publishing copies this tool into a folder other people (or your other computers) can see, like a Drive,
+                Dropbox or OneDrive folder. Your tool already works from your workspace without it.
+              </p>
+              <button
+                onClick={addSharedFolder}
+                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30"
+              >
+                <FolderOpen size={12} />
+                Choose shared folder…
+              </button>
+            </div>
+          )}
+
+          {target && (
+            <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-3 py-2.5">
+              <p className="text-[10px] uppercase tracking-wide text-white/30">Publishing to</p>
+              <div className="flex items-center gap-2 mt-1">
+                <FolderOpen size={14} className="shrink-0 text-white/40" />
+                {folders.length > 1 ? (
+                  <select
+                    value={target.id}
+                    onChange={(e) => chooseTarget(e.target.value)}
+                    className="flex-1 min-w-0 text-xs bg-[#1a1a1a] border border-white/10 rounded px-2 py-1 text-white/80 focus:outline-none"
+                  >
+                    {folders.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label || s.path}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-xs font-medium text-white/80 truncate">{target.label || target.path}</p>
+                )}
+              </div>
+              <p className="text-[10px] text-white/30 truncate mt-1" title={target.path}>
+                {target.path}
+              </p>
+              <p className="text-[10px] text-white/40 mt-1.5">
+                Anyone with this folder, teammates or your other computers, gets the tool once it syncs.
+                {tool._publishedVersion !== undefined && ` Last published as v${tool._publishedVersion}.`}
+              </p>
+              <button onClick={addSharedFolder} className="text-[10px] text-blue-400 hover:text-blue-300 mt-1.5">
+                Add another folder…
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-4 gap-2">
             {BUMPS.map((b) => (
               <button
@@ -153,7 +240,7 @@ export function PublishModal({ tool, onClose }: Props) {
           </button>
           <button
             onClick={() => publish(false)}
-            disabled={busy}
+            disabled={busy || !target}
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 disabled:opacity-50"
           >
             {busy ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
