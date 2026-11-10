@@ -162,12 +162,23 @@ function registerMcpHandlers(): void {
 
 export function registerAuthoringHandlers(deps: Deps): void {
   registerMcpHandlers()
+  /** Workspace tools are live-linked, so new ones go straight into the host app. Best effort. */
+  const autoInstall = async (toolId: string): Promise<{ installed: boolean; installNote?: string }> => {
+    try {
+      const r = await deps.install(toolId)
+      return r.success ? { installed: true } : { installed: false, installNote: r.error }
+    } catch (err) {
+      return { installed: false, installNote: (err as Error).message }
+    }
+  }
+
   ipcMain.handle('create-tool', async (_e, spec: CreateToolSpec) => {
     const s = loadSettings()
     if (!s.workspacePath) return fail('no_workspace', 'Choose a workspace folder in Settings first.')
     const res = createTool(context(), s.workspacePath, spec)
-    if (res.ok) await deps.rescan()
-    return res
+    if (!res.ok) return res
+    await deps.rescan()
+    return res.binary ? res : { ...res, ...(await autoInstall(res.manifest.id)) }
   })
 
   ipcMain.handle('validate-tool', (_e, toolId: string) => {
@@ -274,8 +285,9 @@ export function registerAuthoringHandlers(deps: Deps): void {
       overrides: req.overrides,
       existingIds: knownIds(),
     })
-    if (res.ok) await deps.rescan()
-    return res
+    if (!res.ok) return res
+    await deps.rescan()
+    return req.targetSourceId ? res : { ...res, ...(await autoInstall(res.manifest.id)) }
   })
 
   ipcMain.handle('get-unmanaged', (): UnmanagedItem[] => scanUnmanaged())

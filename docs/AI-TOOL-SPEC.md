@@ -122,5 +122,5 @@ Available kinds:
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
-Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on how to test it.
+Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on what to try in the app. Do not give install steps: Tools Hub installs the tool into the app automatically when I drop it in.
 ```

@@ -82,7 +82,9 @@ export function NewToolModal({ onClose, onCreated }: Props) {
               ))}
             </div>
             <p className="text-xs text-white/60">
-              <span className="text-white/80">How to test:</span> {created.howToTest}
+              <span className="text-white/80">{created.installed ? 'Installed. Try it:' : 'How to test:'}</span>{' '}
+              {created.installed ? created.howToTest.replace(/^Install it,?\s*(then\s*)?/i, '') : created.howToTest}
+              {created.installNote && <span className="block text-[11px] text-amber-300/70 mt-1">{created.installNote}</span>}
             </p>
             {created.binary && (
               <p className="text-[11px] text-amber-300/70">

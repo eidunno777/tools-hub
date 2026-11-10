@@ -87,7 +87,14 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
           ? await window.api.importTool({ path: item.path, kindKey, overrides })
           : await window.api.generateManifest({ path: item.path, kindKey, overrides })
       if (res.ok) {
-        toast.success(mode === 'import' ? `${res.manifest.name} added to your workspace` : `${res.manifest.name} is ready`)
+        toast.success(
+          mode === 'import'
+            ? res.installed
+              ? `${res.manifest.name} added and installed`
+              : `${res.manifest.name} added to your workspace`
+            : `${res.manifest.name} is ready`
+        )
+        if (mode === 'import' && res.installed === false && res.installNote) toast.message(res.installNote)
         next(true)
       } else {
         setError(res.details?.length ? `${res.error} ${res.details.join('; ')}` : res.error)

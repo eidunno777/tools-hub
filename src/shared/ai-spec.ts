@@ -174,5 +174,5 @@ Rules:
 ${MANIFEST_RULES}
 
 ${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}`}
-Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on how to test it.`
+Do not add manifest fields that are not listed. Reply with the zip or the file tree only, plus one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool into the app automatically when I drop it in.`
 }

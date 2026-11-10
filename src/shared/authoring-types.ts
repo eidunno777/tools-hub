@@ -19,6 +19,9 @@ export type CreateToolResponse = ApiResult<{
   files: string[]
   howToTest: string
   binary: boolean
+  /** Live-linked into the host app straight away. */
+  installed?: boolean
+  installNote?: string
 }>
 
 export type PublishResponse = ApiResult<{
@@ -62,7 +65,7 @@ export interface InferredManifest {
   needsHostChoice: boolean
 }
 
-export type ImportResponse = ApiResult<{ toolDir: string; manifest: ToolManifest }>
+export type ImportResponse = ApiResult<{ toolDir: string; manifest: ToolManifest; installed?: boolean; installNote?: string }>
 
 /** One thing the user dropped or picked, analysed and ready for the confirm form. */
 export interface ImportAnalysis {
