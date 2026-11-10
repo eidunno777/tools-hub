@@ -204,7 +204,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
 <DraftBadge tool={tool} />
               <LiveLinkBadge linked={toolState.linked} />
             </div>
-            <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
+            <p className="text-xs text-white/40 mt-1.5 truncate">{tool.description}</p>
           </div>
           <PublishButton tool={tool} />
         </div>
@@ -327,7 +327,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
 <DraftBadge tool={tool} />
             <LiveLinkBadge linked={toolState.linked} />
           </div>
-          <p className="text-xs text-white/40 mt-0.5 truncate">{tool.description}</p>
+          <p className="text-xs text-white/40 mt-1.5 truncate">{tool.description}</p>
         </div>
 
         {allInstalled && !someUpdatable && (

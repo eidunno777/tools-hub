@@ -33,7 +33,7 @@ export function SourceChip({ tool }: { tool: ToolManifest }) {
   if (tool._sourceType === 'folder') {
     return (
       <span
-        className={`${CHIP} bg-sky-500/10 text-sky-300/80 border-sky-500/20`}
+        className={`${CHIP} bg-white/[0.04] text-white/50 border-white/10`}
         title={`Synced from the shared folder "${label}"${tool._toolDir ? ` (${tool._toolDir})` : ''}. To change it, edit the original in its author's workspace and publish again.`}
       >
         <Users size={9} className="shrink-0" /> <span className="truncate">{label}</span>
@@ -43,7 +43,7 @@ export function SourceChip({ tool }: { tool: ToolManifest }) {
   if (tool._sourceType === 'github') {
     return (
       <span
-        className={`${CHIP} bg-purple-500/10 text-purple-300/80 border-purple-500/20`}
+        className={`${CHIP} bg-white/[0.04] text-white/50 border-white/10`}
         title={`From the GitHub repo ${label}.`}
       >
         <Github size={9} className="shrink-0" /> <span className="truncate">{label}</span>
