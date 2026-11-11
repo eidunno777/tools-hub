@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, X, Upload, AlertTriangle, FolderOpen, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ToolManifest } from '../../../shared/types'
@@ -20,6 +20,7 @@ const BUMPS: Array<{ kind: BumpKind; label: string; hint: string }> = [
 ]
 
 export function PublishModal({ tool, onClose }: Props) {
+  const backdropPress = useRef(false)
   const [bump, setBump] = useState<BumpKind>('patch')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ code: string; message: string; details?: string[] } | null>(null)
@@ -102,7 +103,14 @@ export function PublishModal({ tool, onClose }: Props) {
   const changes = diff ? diff.added.length + diff.removed.length + diff.modified.length : 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
+      onMouseDown={(e) => { backdropPress.current = e.target === e.currentTarget }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && backdropPress.current) onClose()
+        backdropPress.current = false
+      }}
+    >
       <div
         className="w-full max-w-md rounded-xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}

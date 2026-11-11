@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { X, FolderOpen, Sparkles } from 'lucide-react'
 import { listKindHosts } from '../../../shared/tool-kinds'
 import type { HubSettings } from '../../../shared/settings-types'
@@ -21,6 +21,23 @@ export function NewToolModal({ onClose }: Props) {
   const [description, setDescription] = useState('')
   const [connecting, setConnecting] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  // A click only counts as "outside" if it also *started* on the backdrop. Dragging to select text
+  // and releasing over the backdrop fires a click on it, which used to close the dialog.
+  const pressStartedOnBackdrop = useRef(false)
+
+  const dirty = name.trim() !== '' || description.trim() !== ''
+  const requestClose = () => (dirty ? setConfirmDiscard(true) : onClose())
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (confirmDiscard) setConfirmDiscard(false)
+      else requestClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   useEffect(() => {
     window.api.getSettings().then(setSettings)
@@ -46,14 +63,21 @@ export function NewToolModal({ onClose }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
+      onMouseDown={(e) => { pressStartedOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressStartedOnBackdrop.current) requestClose()
+        pressStartedOnBackdrop.current = false
+      }}
+    >
       <div
-        className="w-full max-w-md max-h-[90vh] flex flex-col rounded-xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-md max-h-[90vh] flex flex-col rounded-xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <h2 className="text-sm font-semibold text-white">New tool</h2>
-          <button onClick={onClose} className="text-white/40 hover:text-white/80">
+          <button onClick={requestClose} className="text-white/40 hover:text-white/80">
             <X size={16} />
           </button>
         </div>
@@ -145,6 +169,30 @@ export function NewToolModal({ onClose }: Props) {
             onCopied={onClose}
           />
         </div>
+
+        {confirmDiscard && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/60 px-6">
+            <div role="alertdialog" className="w-full max-w-xs rounded-lg bg-[#1a1a1a] border border-white/10 p-4 shadow-2xl">
+              <p className="text-sm font-medium text-white">Discard this tool?</p>
+              <p className="mt-1 text-xs text-white/50">You've started filling this in. Closing now loses it.</p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  autoFocus
+                  onClick={() => setConfirmDiscard(false)}
+                  className="px-3 py-1.5 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-xs text-white"
+                >
+                  Keep editing
+                </button>
+                <button
+                  onClick={onClose}
+                  className="px-3 py-1.5 rounded-md bg-red-500/20 border border-red-500/30 hover:bg-red-500/30 text-xs text-red-300"
+                >
+                  Discard tool
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

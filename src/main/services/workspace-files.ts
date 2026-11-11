@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { mkdir, readFile, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { TOOL_KINDS, buildManifestForKind, buildStarterFiles } from '../../shared/tool-kinds'
 import { CLAUDE_MD, buildAgentsMd, buildSkillMd } from '../../shared/ai-spec'
@@ -79,6 +80,64 @@ export function ensureWorkspace(workspacePath: string, opts: { schemaPath?: stri
     for (const f of buildStarterFiles(kind, example)) {
       const fp = join(base, ...f.path.split('/'))
       if (writeIfChanged(fp, f.content)) written.push(rel(fp))
+    }
+  }
+  return { written }
+}
+
+/**
+ * Non-blocking twin of ensureWorkspace. Cloud-synced folders (Google Drive, etc.) make every
+ * read/write a network round-trip; doing ~30 of them synchronously froze the whole app.
+ */
+export async function ensureWorkspaceAsync(
+  workspacePath: string,
+  opts: { schemaPath?: string } = {}
+): Promise<EnsureWorkspaceResult> {
+  const written: string[] = []
+  const rel = (p: string): string => p.slice(workspacePath.length + 1)
+  const read = async (p: string): Promise<string | null> => {
+    try {
+      return await readFile(p, 'utf-8')
+    } catch {
+      return null
+    }
+  }
+  const writeChanged = async (p: string, content: string): Promise<boolean> => {
+    if ((await read(p)) === content) return false
+    await mkdir(dirname(p), { recursive: true })
+    await writeFile(p, content)
+    return true
+  }
+  const doc = async (relPath: string, content: string): Promise<void> => {
+    const p = join(workspacePath, relPath)
+    const existing = await read(p)
+    if (existing !== null && !existing.includes(GENERATED_MARKER)) return
+    if (await writeChanged(p, withMarker(content))) written.push(rel(p))
+  }
+
+  await mkdir(workspacePath, { recursive: true })
+  await doc('AGENTS.md', buildAgentsMd())
+  await doc('CLAUDE.md', CLAUDE_MD)
+  await doc('.cursor/skills/new-hub-tool/SKILL.md', buildSkillMd())
+  await doc('.claude/skills/new-hub-tool/SKILL.md', buildSkillMd())
+
+  if (opts.schemaPath) {
+    const schema = await read(opts.schemaPath)
+    if (schema !== null) {
+      const p = join(workspacePath, 'tool.manifest.schema.json')
+      if (await writeChanged(p, schema)) written.push(rel(p))
+    }
+  }
+
+  const example = { id: 'example-tool', name: 'Example Tool', description: 'Starter example.', author: 'Your Name' }
+  for (const kind of TOOL_KINDS) {
+    const base = join(workspacePath, '_examples', kind.key)
+    const manifest = JSON.stringify(buildManifestForKind(kind, example), null, 2) + '\n'
+    const p = join(base, 'tool.manifest.json')
+    if (await writeChanged(p, manifest)) written.push(rel(p))
+    for (const f of buildStarterFiles(kind, example)) {
+      const fp = join(base, ...f.path.split('/'))
+      if (await writeChanged(fp, f.content)) written.push(rel(fp))
     }
   }
   return { written }

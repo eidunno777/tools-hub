@@ -16,7 +16,7 @@ import { detectCloudRoots, suggestedSharedFolder } from './services/cloud-folder
 import { buildSource } from './sources/source-registry'
 import { getManifestValidationErrors, clearValidationErrors, findSchemaPath } from './services/catalog-scanner'
 import { registerAuthoringHandlers } from './authoring-ipc'
-import { ensureWorkspace } from './services/workspace-files'
+import { ensureWorkspaceAsync } from './services/workspace-files'
 import { HubConfig } from '../shared/hub.config'
 import type { Catalog, ToolManifest, CategoryInfo, DetectedApps, InstallResult } from '../shared/types'
 import type { HubSettings, ToolSource } from '../shared/settings-types'
@@ -328,11 +328,10 @@ async function runDriveScan(notify = false): Promise<void> {
 /** Create the workspace folder and (re)write its AI instruction files. Never throws. */
 function prepareWorkspace(path: string | undefined): void {
   if (!path) return
-  try {
-    ensureWorkspace(path, { schemaPath: findSchemaPath() })
-  } catch (err) {
+  // Fire-and-forget: a cloud-synced folder makes these writes slow, and they must not block the UI.
+  ensureWorkspaceAsync(path, { schemaPath: findSchemaPath() }).catch((err) =>
     console.warn('[workspace] Could not prepare workspace:', err)
-  }
+  )
 }
 
 export function registerIpcHandlers(): void {
@@ -384,10 +383,12 @@ export function registerIpcHandlers(): void {
   // The same tool can be requested twice at once (auto-install + an AI's dev_install); share one run.
   const installsInFlight = new Map<string, Promise<InstallResult>>()
   function performInstall(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
-    const running = installsInFlight.get(toolId)
+    // Keyed per host version: updating Houdini 21 and 22 at once must be two installs, not one.
+    const key = `${toolId}|${appPath ?? ''}`
+    const running = installsInFlight.get(key)
     if (running) return running
-    const p = performInstallNow(window, toolId, appPath).finally(() => installsInFlight.delete(toolId))
-    installsInFlight.set(toolId, p)
+    const p = performInstallNow(window, toolId, appPath).finally(() => installsInFlight.delete(key))
+    installsInFlight.set(key, p)
     return p
   }
 
