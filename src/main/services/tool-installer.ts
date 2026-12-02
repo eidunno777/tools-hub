@@ -3,9 +3,9 @@ import { join, basename } from 'path'
 import { app, BrowserWindow } from 'electron'
 import { extractZipSafe } from './safe-unzip'
 import { HubConfig } from '../../shared/hub.config'
-import { upsertLedgerEntry } from './install-ledger'
+import { getLedgerEntry, normalizeLedgerPath, upsertLedgerEntry } from './install-ledger'
 import { toolHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel, runHostPostInstall } from '../hosts/registry'
-import { collectInstalledFiles, currentSourceHash, emptiedDirs, plannedDests, staleFiles } from './install-files'
+import { collectInstalledFiles, currentSourceHash, emptiedDirs, plannedDests, shippedFiles, staleFiles } from './install-files'
 import { removeEmptyDirs, removePath } from './file-removal'
 import { installHostFiles } from './install-strategies/host-files'
 import { C4D_PREFS_MISSING } from '../hosts/c4d-paths'
@@ -35,6 +35,8 @@ interface RecordArgs {
   installDir: string
   /** Top-level files/folders the install put in `installDir`. */
   dests: string[]
+  /** Directory the files were installed from (unset for downloads). */
+  source?: string
   linked: boolean
 }
 
@@ -44,7 +46,17 @@ interface RecordArgs {
  * entry wrote that this version no longer ships.
  */
 async function recordInstall(a: RecordArgs): Promise<void> {
-  const files = collectInstalledFiles(a.dests)
+  let files = collectInstalledFiles(a.dests)
+  // Copying over an existing folder leaves files of the old version in place, so they look
+  // like part of this install on disk. Only count what the source ships; the rest is stale.
+  const prior = getLedgerEntry(a.tool.id, a.hostId, a.installDir || undefined)
+  const shipped = !a.linked && a.source && prior?.files ? shippedFiles(a.tool, a.installDir, a.source) : null
+  if (shipped && prior?.files) {
+    const norm = (f: string): string => normalizeLedgerPath(f)
+    const keep = new Set(shipped.map(norm))
+    const wasOurs = new Set(prior.files.map(norm))
+    files = files.filter((f) => keep.has(norm(f)) || !wasOurs.has(norm(f)))
+  }
   const previous = upsertLedgerEntry({
     toolId: a.tool.id,
     version: a.tool.version,
@@ -279,6 +291,7 @@ export async function installTool(
         appPath,
         installDir: dir,
         dests: plannedDests(tool, dir, installSource),
+        source: installSource,
         linked: !!hostLink?.linked,
       })
       return { success: true, linked: hostLink?.linked, note: hostLink?.note }
@@ -350,6 +363,7 @@ export async function installTool(
       appPath,
       installDir,
       dests: plannedDests(tool, installDir, installSource),
+      source: installSource,
       linked: !!link?.linked,
     })
 

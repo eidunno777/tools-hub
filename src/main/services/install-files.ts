@@ -43,6 +43,45 @@ export function plannedDests(tool: ToolManifest, installDir: string, source?: st
   }
 }
 
+/**
+ * Absolute files an install of the directory `source` ships into `installDir`, worked out from the
+ * source (not from disk, where files of an earlier version that a copy-over left behind look the
+ * same as shipped ones). Null when `source` is not a directory.
+ */
+export function shippedFiles(tool: ToolManifest, installDir: string, source: string): string[] | null {
+  try {
+    if (!installDir || !statSync(source).isDirectory()) return null
+  } catch {
+    return null
+  }
+  const out: string[] = []
+  const walkInto = (from: string, to: string): void => {
+    for (const f of listFilesUnder(from)) out.push(join(to, relative(from, f)))
+  }
+  const isDir = (p: string): boolean => {
+    try {
+      return statSync(p).isDirectory()
+    } catch {
+      return false
+    }
+  }
+  if (tool.files && tool.files.length > 0) {
+    for (const f of tool.files) {
+      const src = join(source, f.source)
+      const dest = join(installDir, f.destination)
+      if (isDir(src)) walkInto(src, dest)
+      else out.push(dest)
+    }
+    return out
+  }
+  const folderDest = join(installDir, tool.folderName || tool.id)
+  for (const d of plannedDests(tool, installDir, source)) {
+    if (d === folderDest) walkInto(source, d)
+    else out.push(d)
+  }
+  return out
+}
+
 /** True when any folder between `root` (exclusive) and `p` is a link: deleting through it would hit the link's target. */
 export function underLink(root: string, p: string): boolean {
   let d = dirname(p)
