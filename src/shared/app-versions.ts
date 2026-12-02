@@ -1,4 +1,5 @@
 import type { AppVersion, DetectedApps, ToolManifest } from './types'
+import { listKindHosts } from './tool-kinds'
 
 type HostRef = Pick<ToolManifest, 'appId' | 'host'>
 
@@ -39,5 +40,6 @@ export const HOST_DISPLAY_NAMES: Record<string, string> = {
 
 export function appDisplayName(tool: HostRef | string | undefined): string {
   const id = typeof tool === 'string' || tool === undefined ? tool : hostIdOf(tool)
-  return (id && HOST_DISPLAY_NAMES[id]) || id || 'host app'
+  const custom = id ? listKindHosts().find((h) => h.id === id)?.label : undefined
+  return (id && HOST_DISPLAY_NAMES[id]) || custom || id || 'host app'
 }

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { TOOL_KINDS, buildManifestForKind } from '../shared/tool-kinds'
-import { buildAgentsMd, buildChatPrompt, buildSkillMd, buildSpecMarkdown } from '../shared/ai-spec'
+import { buildAgentsMd, buildChatPrompt, buildHostPrompt, buildEditPrompt, buildSkillMd, buildSpecMarkdown, selectInlineFiles } from '../shared/ai-spec'
 import { ensureWorkspace, GENERATED_MARKER } from '../main/services/workspace-files'
 import { findSchemaPath, validateManifest } from '../main/services/catalog-scanner'
 
@@ -39,6 +39,13 @@ describe('kind table is the single source of truth', () => {
     expect(p).toContain('Cube Maker')
     expect(p).toContain('"target": "addons"')
     expect(p).not.toContain('Available kinds')
+  })
+
+  it('the host prompt names the app and the MCP tools', () => {
+    const p = buildHostPrompt({ appName: 'Ableton Live' })
+    expect(p).toContain('"Ableton Live"')
+    expect(p).toContain('`create_host`')
+    expect(buildHostPrompt()).toContain('<the app I use')
   })
 
   it('docs/AI-TOOL-SPEC.md is in sync (run `npm run build-ai-docs`)', () => {
@@ -88,5 +95,72 @@ describe('ensureWorkspace', () => {
     writeFileSync(join(dir, 'AGENTS.md'), `${GENERATED_MARKER}\nstale\n`)
     expect(ensureWorkspace(dir).written).toContain('AGENTS.md')
     expect(readFileSync(join(dir, 'AGENTS.md'), 'utf-8')).toContain('Tool kinds')
+  })
+})
+
+describe('buildEditPrompt', () => {
+  const base = {
+    toolName: 'Trim To Comp',
+    toolId: 'trim-to-comp',
+    version: '1.2.0',
+    hostLabel: 'After Effects',
+    kindLabel: 'Script',
+    toolDir: 'C:\\ws\\Trim To Comp',
+    request: 'make it trim all layers',
+  }
+  const manifest = { path: 'tool.manifest.json', size: 20, text: '{"id":"trim-to-comp"}' }
+  const script = { path: 'trim-to-comp.jsx', size: 30, text: 'app.beginUndoGroup("x");\n' }
+
+  it('names the tool, request, id and version, and lists the delivery options', () => {
+    const p = buildEditPrompt({ ...base, files: [manifest, script] })
+    expect(p).toContain('Trim To Comp (id: trim-to-comp)')
+    expect(p).toContain('After Effects (Script)')
+    expect(p).toContain('make it trim all layers')
+    expect(p).toContain('version `1.2.0`')
+    expect(p).toContain('`get_tool`')
+    expect(p).toContain('`update_tool`')
+    expect(p).toContain('trim-to-comp.jsx')
+    expect(p).toContain('app.beginUndoGroup("x");')
+  })
+
+  it('uses a placeholder for an empty request', () => {
+    expect(buildEditPrompt({ ...base, request: '  ', files: [manifest] })).toContain('<describe the change here>')
+  })
+
+  it('skips binary and oversized files and says so, but still lists them', () => {
+    const p = buildEditPrompt({
+      ...base,
+      inlineCap: 100,
+      files: [manifest, script, { path: 'icon.png', size: 5000 }, { path: 'big.jsx', size: 500, text: 'BIGBODY' }],
+    })
+    expect(p).toContain('`icon.png` binary or unreadable')
+    expect(p).toContain('`big.jsx` over the size limit')
+    expect(p).toContain('- `big.jsx`')
+    expect(p).not.toContain('BIGBODY')
+  })
+
+  it('uses a longer fence when the file contains backtick fences', () => {
+    const md = { path: 'README.md', size: 20, text: 'before\n```js\ncode\n```\n' }
+    const p = buildEditPrompt({ ...base, files: [md] })
+    expect(p).toContain('````\nbefore')
+  })
+})
+
+describe('selectInlineFiles', () => {
+  it('keeps order, and a small file still fits after a large one is skipped', () => {
+    const sel = selectInlineFiles(
+      [
+        { path: 'a', size: 60, text: 'a' },
+        { path: 'b', size: 60, text: 'b' },
+        { path: 'c', size: 30, text: 'c' },
+        { path: 'd', size: 10 },
+      ],
+      100
+    )
+    expect(sel.inlined.map((f) => f.path)).toEqual(['a', 'c'])
+    expect(sel.skipped).toEqual([
+      { path: 'b', reason: 'over the size limit' },
+      { path: 'd', reason: 'binary or unreadable' },
+    ])
   })
 })

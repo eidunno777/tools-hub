@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { ToolCard } from './ToolCard'
+import { AppIcon } from '../lib/app-icons'
 import type { CategoryInfo, ToolState, DetectedApps } from '../../../shared/types'
 
 interface CategorySectionProps {
@@ -32,8 +33,9 @@ export function CategorySection({
           size={16}
           className={`text-white/40 transition-transform duration-200 ${isOpen ? '' : '-rotate-90'}`}
         />
+        <AppIcon category={category} size={24} />
         <span
-          className="text-sm font-medium tracking-wide uppercase text-white"
+          className="text-sm font-semibold text-white"
         >
           {category.name}
         </span>

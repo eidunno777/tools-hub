@@ -6,6 +6,7 @@ import { HubConfig } from '../../shared/hub.config'
 import { upsertLedgerEntry } from './install-ledger'
 import { toolTypeToHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel } from '../hosts/registry'
 import { installHostFiles } from './install-strategies/host-files'
+import { C4D_PREFS_MISSING } from '../hosts/c4d-paths'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
 import { resolveInstallPath, expandPath } from './path-resolver'
@@ -13,7 +14,7 @@ import { installJsxScript } from './install-strategies/jsx-script'
 import { installCepExtension } from './install-strategies/cep-extension'
 import { installAeTemplate } from './install-strategies/ae-template'
 import { installC4dPlugin } from './install-strategies/c4d-plugin'
-import { installFigmaPlugin } from './install-strategies/figma-plugin'
+import { installFigmaPlugin, revealFigmaManifest, FIGMA_IMPORT_HINT } from './install-strategies/figma-plugin'
 import { installHoudiniPackage } from './install-strategies/houdini-package'
 import { installOsTool } from './install-strategies/os-tool'
 import { installBundle } from './install-strategies/bundle'
@@ -98,11 +99,25 @@ export async function installTool(
       }
     }
 
-    // Figma plugins just open a URL
+    // Figma plugins can't be installed for the user: stage the files and point them at the manifest.
     if (tool.toolType === 'figma_plugin') {
-      await installFigmaPlugin(tool)
-      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Opened in browser' })
-      return { success: true }
+      const source = resolvedSource ?? (catalog ? resolveLocalSource(tool, catalog) : null) ?? tool._toolDir ?? null
+      const res = await installFigmaPlugin(tool, source, devLink)
+      if (!res) {
+        sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Opened in browser' })
+        return { success: true }
+      }
+      upsertLedgerEntry({
+        toolId: tool.id,
+        version: tool.version,
+        hostId: 'figma',
+        hostVersion: '',
+        installPath: res.dir,
+        linked: devLink || undefined,
+      })
+      revealFigmaManifest(res.manifestPath)
+      sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Manifest path copied' })
+      return { success: true, note: FIGMA_IMPORT_HINT }
     }
 
     // Try local source first (shared drive)
@@ -215,16 +230,17 @@ export async function installTool(
       }
       const dir = resolveHostToolDir(tool.host, tool.target, appPath)
       if (!dir) {
+        if (tool.host === 'cinema4d' && appPath) throw new Error(C4D_PREFS_MISSING)
         throw new Error(
           hostTargetNeedsVersion(tool.host, tool.target)
-            ? `Select a ${tool.host} version to install into (or set a path in Settings > Host App Overrides).`
+            ? `Select a ${tool.host} version to install into (or set a path in Settings > Host Apps).`
             : `Unknown target "${tool.target}" for host "${tool.host}"`
         )
       }
       const hostMaps = devLink ? linkMappings(tool, tool._toolDir!, dir) : []
       clearLinks(hostMaps)
       sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
-      installHostFiles(tool, installSource, dir)
+      await installHostFiles(tool, installSource, dir)
       const hostLink = devLink ? applyLinks(hostMaps) : undefined
       sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: doneMessage(hostLink) })
       upsertLedgerEntry({

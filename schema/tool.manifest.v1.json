@@ -18,15 +18,21 @@
   ],
   "additionalProperties": false,
   "patternProperties": {
-    "^//": { "type": "string" }
+    "^//": {
+      "type": "string"
+    }
   },
   "definitions": {
     "shim": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "build": { "type": "string" },
-        "path": { "type": "string" }
+        "build": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
       }
     }
   },
@@ -36,8 +42,12 @@
       "description": "bundle only — per-platform launcher shim built after install.",
       "additionalProperties": false,
       "properties": {
-        "mac": { "$ref": "#/definitions/shim" },
-        "windows": { "$ref": "#/definitions/shim" }
+        "mac": {
+          "$ref": "#/definitions/shim"
+        },
+        "windows": {
+          "$ref": "#/definitions/shim"
+        }
       }
     },
     "id": {
@@ -55,7 +65,7 @@
     },
     "category": {
       "type": "string",
-      "description": "Primary category / host app id. Standard values: ae, c4d, houdini, figma, os, photoshop, illustrator, blender, unreal, unity, cavalry, premiere, zbrush, touchdesigner."
+      "description": "Primary category / host app id. Standard values: ae, c4d, houdini, figma, os, photoshop, illustrator, blender, unreal, unity, cavalry, premiere, zbrush, touchdesigner, or the id of a custom host."
     },
     "toolType": {
       "type": "string",
@@ -149,38 +159,13 @@
     },
     "appId": {
       "type": "string",
-      "description": "Which host adapter handles this tool.",
-      "enum": [
-        "aftereffects",
-        "cinema4d",
-        "houdini",
-        "figma",
-        "os",
-        "photoshop",
-        "illustrator",
-        "blender",
-        "unreal",
-        "unity",
-        "cavalry",
-        "premiere",
-        "zbrush",
-        "touchdesigner"
-      ]
+      "description": "Which host adapter handles this tool. Any built-in host id, or the id of a host defined in hosts/*.json.",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
     },
     "host": {
       "type": "string",
-      "description": "host_tool only — host adapter id.",
-      "enum": [
-        "photoshop",
-        "illustrator",
-        "blender",
-        "unreal",
-        "unity",
-        "cavalry",
-        "premiere",
-        "zbrush",
-        "touchdesigner"
-      ]
+      "description": "host_tool only: host adapter id (a built-in host or one defined in hosts/*.json).",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
     },
     "target": {
       "type": "string",
@@ -188,7 +173,7 @@
     },
     "files": {
       "type": "array",
-      "description": "Explicit file copy list for copyFiles strategy.",
+      "description": "Explicit copy list ({ source, destination } pairs; source is relative to the tool folder, destination to the host install folder). Used by host_tool and houdini_package. For houdini_package it installs these entries directly into packages/ (no wrapper folder, no generated package json): use it when the tool ships its own package json and expects its contents, not its folder, to sit in packages/.",
       "items": {
         "type": "object",
         "required": [

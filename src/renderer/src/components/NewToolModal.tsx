@@ -54,10 +54,16 @@ export function NewToolModal({ onClose }: Props) {
     setSettings(await window.api.setSettings({ ...settings, workspacePath: path }))
   }
 
-  const connect = async (c: McpClientStatus) => {
-    setConnecting(c.id)
-    const [res] = await window.api.connectMcp([c.id])
-    setNote(res?.ok ? `Connected ${c.label}. Restart it to pick up Tools Hub.` : `${c.label}: ${res?.error ?? 'could not update config'}`)
+  const connect = async (targets: McpClientStatus[], key: string) => {
+    setConnecting(key)
+    const results = await window.api.connectMcp(targets.map((t) => t.id))
+    const failed = results.filter((r) => !r.ok)
+    const okTargets = targets.filter((t) => results.find((r) => r.id === t.id)?.ok)
+    setNote(
+      failed.length
+        ? failed.map((r) => `${r.label}: ${r.error ?? 'could not update config'}`).join(' · ')
+        : okTargets.map((t) => `${t.label}: ${t.restartHint}${t.usageNote ? ` ${t.usageNote}` : ''}`).join(' ')
+    )
     setClients(await window.api.getMcpStatus())
     setConnecting(null)
   }
@@ -143,14 +149,26 @@ export function NewToolModal({ onClose }: Props) {
                   <span key={c.id}>
                     {i > 0 && ' · '}
                     <button
-                      onClick={() => connect(c)}
-                      disabled={connecting === c.id}
+                      onClick={() => connect([c], c.id)}
+                      disabled={connecting !== null}
                       className="text-blue-300 hover:text-blue-200 disabled:opacity-40"
                     >
                       connect {c.label}
                     </button>
                   </span>
                 ))}
+                {connectable.length > 1 && (
+                  <>
+                    {' · '}
+                    <button
+                      onClick={() => connect(connectable, 'all')}
+                      disabled={connecting !== null}
+                      className="text-blue-300 hover:text-blue-200 disabled:opacity-40"
+                    >
+                      connect all
+                    </button>
+                  </>
+                )}
               </p>
             )}
             {note && <p className="text-emerald-300/80">{note}</p>}

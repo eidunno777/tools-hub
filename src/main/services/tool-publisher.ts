@@ -81,6 +81,22 @@ export interface CreateToolOk {
 /** All tool ids already present in a folder (depth 1-2), to prevent duplicates. */
 export function existingToolIds(root: string): Set<string> {
   const ids = new Set<string>()
+  walkToolDirs(root, (_dir, m) => {
+    if (typeof m.id === 'string') ids.add(m.id)
+  })
+  return ids
+}
+
+/** Folder of the tool with this id under `root` (depth 1-2), or null. */
+export function findToolDirById(root: string, id: string): string | null {
+  let found: string | null = null
+  walkToolDirs(root, (dir, m) => {
+    if (!found && m.id === id) found = dir
+  })
+  return found
+}
+
+function walkToolDirs(root: string, onTool: (dir: string, manifest: Record<string, unknown>) => void): void {
   const visit = (dir: string, depth: number): void => {
     let entries
     try {
@@ -90,7 +106,7 @@ export function existingToolIds(root: string): Set<string> {
     }
     const m = readRawManifest(dir)
     if (m && typeof m.id === 'string') {
-      ids.add(m.id)
+      onTool(dir, m)
       return
     }
     if (depth >= 2) return
@@ -101,7 +117,6 @@ export function existingToolIds(root: string): Set<string> {
     }
   }
   visit(root, 0)
-  return ids
 }
 
 export function createTool(

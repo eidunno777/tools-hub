@@ -2,8 +2,15 @@ import { join, basename } from 'path'
 import { homedir } from 'os'
 import { existsSync, readdirSync } from 'fs'
 import type { ToolType } from '../../shared/types'
+import { c4dUserDir, C4D_PREFS_MISSING } from '../hosts/c4d-paths'
 
 const isWin = process.platform === 'win32'
+
+function c4dUserDirOrThrow(appPath: string, ...sub: string[]): string {
+  const dir = c4dUserDir(appPath, ...sub)
+  if (!dir) throw new Error(C4D_PREFS_MISSING)
+  return dir
+}
 
 /** Expand ~ and single-level globs (* in directory names) in a path. Also
  *  expands the Windows-style env-var syntax %USERPROFILE% / %APPDATA% /
@@ -60,33 +67,6 @@ export function expandPath(p: string): string | null {
   return built
 }
 
-/** Find the C4D user preferences plugins directory for a given app path */
-function resolveC4dUserPluginsDir(appPath: string): string {
-  return resolveC4dUserDir(appPath, 'prefs', 'plugins') || join(appPath, 'plugins')
-}
-
-/** Find a C4D user preferences subdirectory for a given app path */
-function resolveC4dUserDir(appPath: string, ...subPath: string[]): string {
-  const appName = basename(appPath)
-  const maxonDir = isWin
-    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
-    : join(homedir(), 'Library', 'Preferences', 'Maxon')
-
-  if (existsSync(maxonDir)) {
-    try {
-      const match = readdirSync(maxonDir, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && e.name.startsWith(appName))
-        .map((e) => join(maxonDir, e.name, ...subPath))
-        .find((p) => existsSync(p))
-      if (match) return match
-    } catch {
-      // fall through
-    }
-  }
-
-  return join(appPath, ...subPath)
-}
-
 /** Resolve the AE subdirectory — on Windows it's nested under "Support Files", on Mac it's flat */
 function aeDir(appPath: string, ...subPath: string[]): string {
   return isWin
@@ -125,11 +105,11 @@ export function resolveInstallPath(
 
     case 'c4d_plugin':
       if (!appPath) throw new Error('App path required for c4d_plugin')
-      return resolveC4dUserPluginsDir(appPath)
+      return c4dUserDirOrThrow(appPath, 'plugins')
 
     case 'c4d_script':
       if (!appPath) throw new Error('App path required for c4d_script')
-      return resolveC4dUserDir(appPath, 'library', 'scripts')
+      return c4dUserDirOrThrow(appPath, 'library', 'scripts')
 
     case 'houdini_package':
       if (!appPath) throw new Error('App path required for houdini_package')

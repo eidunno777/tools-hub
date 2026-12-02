@@ -12,6 +12,10 @@ export interface ConfirmItem {
   alreadyManaged?: boolean
   sourceLabel?: string
   draft: InferredManifest
+  /** Matches a workspace tool: confirming updates it instead of adding a new one. */
+  updatesToolId?: string
+  updatesToolName?: string
+  changedFiles?: number
 }
 
 interface Props {
@@ -41,6 +45,9 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
   const [pickHost, setPickHost] = useState(item.draft.needsHostChoice)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A loose file that merely shares a file name with a tool can be added as its own tool instead.
+  const [asNew, setAsNew] = useState(false)
+  const updating = mode === 'import' && !!item.updatesToolId && !asNew
 
   const hosts = useMemo(() => listKindHosts(), [])
   const [hostId, setHostId] = useState(getKind(item.draft.kindKey ?? '')?.hostId ?? hosts[0]?.id ?? '')
@@ -58,6 +65,7 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
     setPickHost(d.needsHostChoice)
     setHostId(getKind(d.kindKey ?? '')?.hostId ?? hosts[0]?.id ?? '')
     setError(null)
+    setAsNew(false)
   }, [index, items, hosts])
 
   const next = (didAdd: boolean) => {
@@ -81,6 +89,16 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
     setBusy(true)
     setError(null)
     try {
+      if (updating && item.updatesToolId) {
+        const upd = await window.api.updateToolFiles({ path: item.path, toolId: item.updatesToolId })
+        if (upd.ok) {
+          toast.success(`${upd.manifest.name} updated (${upd.changed === 1 ? '1 file' : `${upd.changed} files`} changed)`)
+          next(true)
+        } else {
+          setError(upd.details?.length ? `${upd.error} ${upd.details.join('; ')}` : upd.error)
+        }
+        return
+      }
       const overrides = { name, id, description, version }
       const res =
         mode === 'import'
@@ -116,7 +134,7 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <h2 className="text-sm font-semibold text-white">
-            {mode === 'import' ? 'Add tool' : 'Set up tool'}
+            {updating ? `Update ${item.updatesToolName}` : mode === 'import' ? 'Add tool' : 'Set up tool'}
             {items.length > 1 && <span className="ml-2 text-xs font-normal text-white/40">{index + 1} of {items.length}</span>}
           </h2>
           <button onClick={() => onClose(added > 0)} className="text-white/40 hover:text-white/80">
@@ -137,7 +155,25 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
             </div>
           </div>
 
-          {item.alreadyManaged ? (
+          {updating ? (
+            <div className="space-y-1.5">
+              <p className="text-xs text-white/80">
+                {item.changedFiles === undefined
+                  ? 'This matches a tool in your workspace.'
+                  : item.changedFiles === 0
+                    ? 'No files differ from the current tool.'
+                    : `${item.changedFiles === 1 ? '1 file' : `${item.changedFiles} files`} changed.`}
+              </p>
+              <p className="text-[10px] text-white/35">
+                The tool keeps its id and version. Files that are not in this drop stay as they are.
+              </p>
+              {item.isFile && !item.isZip && (
+                <button onClick={() => setAsNew(true)} className="text-[10px] text-blue-300 hover:text-blue-200">
+                  Add as a new tool instead
+                </button>
+              )}
+            </div>
+          ) : item.alreadyManaged ? (
             <p className="text-xs text-white/60">This already has a manifest. It will be copied as it is.</p>
           ) : (
             <>
@@ -218,11 +254,11 @@ export function ImportConfirmModal({ items, mode, onClose }: Props) {
           )}
           <button
             onClick={submit}
-            disabled={busy || needsKind || (!item.alreadyManaged && (!name.trim() || !id.trim()))}
+            disabled={busy || (updating ? item.changedFiles === 0 : needsKind || (!item.alreadyManaged && (!name.trim() || !id.trim())))}
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 disabled:opacity-40"
           >
             {busy && <Loader2 size={12} className="animate-spin" />}
-            {mode === 'import' ? 'Add to workspace' : 'Generate manifest'}
+            {updating ? 'Replace' : mode === 'import' ? 'Add to workspace' : 'Generate manifest'}
           </button>
         </div>
       </div>

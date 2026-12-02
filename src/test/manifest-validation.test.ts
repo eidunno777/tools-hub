@@ -71,7 +71,8 @@ describe('tool.manifest.v1 schema', () => {
     expect(validate(m)).toBe(true)
     const { target: _t, ...noTarget } = m
     expect(validate(noTarget)).toBe(false)
-    expect(validate({ ...m, host: 'notahost' })).toBe(false)
+    expect(validate({ ...m, host: 'Not A Host' })).toBe(false)
+    expect(validate({ ...m, host: 'cursor' })).toBe(true) // custom hosts are not enumerated in the schema
   })
 
   it('accepts optional fields', () => {

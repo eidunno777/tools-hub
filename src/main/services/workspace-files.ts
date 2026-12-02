@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
-import { TOOL_KINDS, buildManifestForKind, buildStarterFiles } from '../../shared/tool-kinds'
+import { allKinds, buildManifestForKind, buildStarterFiles } from '../../shared/tool-kinds'
 import { CLAUDE_MD, buildAgentsMd, buildSkillMd } from '../../shared/ai-spec'
 
 /**
@@ -36,7 +36,7 @@ function writeDoc(p: string, content: string): boolean {
   return writeIfChanged(p, content)
 }
 
-function withMarker(markdown: string): string {
+export function withMarker(markdown: string): string {
   // Keep YAML frontmatter first (skills require it at the very top).
   if (markdown.startsWith('---\n')) {
     const end = markdown.indexOf('\n---\n', 4)
@@ -72,7 +72,7 @@ export function ensureWorkspace(workspacePath: string, opts: { schemaPath?: stri
   }
 
   const example = { id: 'example-tool', name: 'Example Tool', description: 'Starter example.', author: 'Your Name' }
-  for (const kind of TOOL_KINDS) {
+  for (const kind of allKinds()) {
     const base = join(workspacePath, '_examples', kind.key)
     const manifest = JSON.stringify(buildManifestForKind(kind, example), null, 2) + '\n'
     const p = join(base, 'tool.manifest.json')
@@ -130,7 +130,7 @@ export async function ensureWorkspaceAsync(
   }
 
   const example = { id: 'example-tool', name: 'Example Tool', description: 'Starter example.', author: 'Your Name' }
-  for (const kind of TOOL_KINDS) {
+  for (const kind of allKinds()) {
     const base = join(workspacePath, '_examples', kind.key)
     const manifest = JSON.stringify(buildManifestForKind(kind, example), null, 2) + '\n'
     const p = join(base, 'tool.manifest.json')

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Upload, Link2, HardDrive, Users, Github } from 'lucide-react'
+import { Upload, HardDrive, Users, Github, Pencil } from 'lucide-react'
 import type { ToolManifest } from '../../../shared/types'
 import { PublishModal } from './PublishModal'
 import { useAuthoring } from '../hooks/authoring-context'
@@ -53,16 +53,19 @@ export function SourceChip({ tool }: { tool: ToolManifest }) {
   return null
 }
 
-/** Shown when the installed copy is a live link to the workspace source. */
-export function LiveLinkBadge({ linked }: { linked?: boolean }) {
-  if (!linked) return null
+/** Pencil that opens "Edit with AI". Appears on hover for workspace and shared-folder tools. */
+export function EditButton({ tool }: { tool: ToolManifest }) {
+  const { editTool } = useAuthoring()
+  if ((tool._sourceType !== 'workspace' && tool._sourceType !== 'folder') || !tool._toolDir) return null
   return (
-    <span
-      className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-500/20"
-      title="Installed as a live link: edits in your workspace show up in the host without reinstalling."
+    <button
+      onClick={() => editTool(tool.id)}
+      title="Edit with AI"
+      aria-label={`Edit ${tool.name} with AI`}
+      className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md text-white/40 hover:text-white hover:bg-white/10 opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
     >
-      <Link2 size={9} /> Live link
-    </span>
+      <Pencil size={13} />
+    </button>
   )
 }
 
@@ -83,7 +86,7 @@ export function PublishButton({ tool }: { tool: ToolManifest }) {
             ? 'Not published yet. Copy this tool to your shared folder so teammates (or your other computers) get it.'
             : `Changed since v${tool._publishedVersion}. Publish the update to your shared folder.`
         }
-        className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/25 transition-colors cursor-pointer"
+        className="shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/25 transition-colors cursor-pointer"
       >
         <Upload size={10} />
         <span>Publish</span>

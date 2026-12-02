@@ -8,7 +8,7 @@
  *
  * Pure (no node/electron imports) so the renderer can use it too.
  */
-import { TOOL_KINDS, buildManifestForKind, buildStarterFiles, getKind, kindsForHost, listKindHosts, type ToolKind } from './tool-kinds'
+import { allKinds, buildManifestForKind, buildStarterFiles, getKind, kindsForHost, listKindHosts, type ToolKind } from './tool-kinds'
 import { HubConfig } from './hub.config'
 
 const PLACEHOLDER = {
@@ -18,8 +18,8 @@ const PLACEHOLDER = {
   author: 'Your Name',
 }
 
-/** Markdown table of every supported kind. Generated from TOOL_KINDS. */
-export function buildKindTable(kinds: ToolKind[] = TOOL_KINDS): string {
+/** Markdown table of every supported kind (built-in plus custom hosts). */
+export function buildKindTable(kinds: ToolKind[] = allKinds()): string {
   const rows = kinds.map((k) => {
     const extra = Object.entries(k.manifest)
       .map(([key, v]) => `${key}: ${JSON.stringify(v)}`)
@@ -42,7 +42,7 @@ Required fields: \`id\`, \`name\`, \`description\`, \`category\`, \`toolType\`, 
 - \`id\`: lowercase kebab-case (\`my-tool\`). Stable forever; changing it loses install history.
 - \`version\`: semver \`1.2.3\`.
 - \`downloadUrl\`: always \`""\` for tools in a workspace or shared folder.
-- \`category\`: the host's short id (\`ae\`, \`c4d\`, \`houdini\`, \`figma\`, \`os\`, \`photoshop\`, \`illustrator\`, \`blender\`, \`unreal\`, \`unity\`, \`cavalry\`, \`premiere\`, \`zbrush\`, \`touchdesigner\`).
+- \`category\`: the host's short id (\`ae\`, \`c4d\`, \`houdini\`, \`figma\`, \`os\`, \`photoshop\`, \`illustrator\`, \`blender\`, \`unreal\`, \`unity\`, \`cavalry\`, \`premiere\`, \`zbrush\`, \`touchdesigner\`, or the id of a custom host from \`hosts/*.json\`).
 - \`icon\`: a lucide icon name, for example \`wand-sparkles\`, \`box\`, \`film\`.
 - \`installDetection.relativePath\` is relative to the host's install folder, not to the tool folder. For single-file tools it equals \`fileName\`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with \`//\`.
@@ -60,6 +60,45 @@ const WORKFLOW_RULES = `## Workflow
 7. Never put secrets, \`node_modules/\`, \`.git/\` or build output in a tool folder. Publish skips them, but keep them out anyway.
 8. Folders starting with \`_\` or \`.\` are ignored by the hub.`
 
+const EDITING_RULES = `## Editing an existing tool
+
+When the user asks to change a tool that already exists, do not create a new one.
+
+1. Find its folder: the tool whose \`tool.manifest.json\` has the matching \`id\` (with MCP, call \`get_tool\`).
+2. Edit the files in place. Keep the \`id\`, the folder name and \`version\` exactly as they are. Do not make a copy.
+3. Keep the manifest valid. With MCP, \`update_tool\` writes the files, validates them and keeps the version.
+4. Leave other tools alone. Do not bump \`version\`; Publish does that.
+5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
+6. Finish with one line on what to try in the app.`
+
+const HOST_RULES = `## Adding a host app
+
+If the user wants tools for software that is not in the kind table (a developer or AI tool such as Cursor or Claude Code, or another creative app), define the app once as a host. Do not fall back to an \`os\` installer for it.
+
+1. Write \`hosts/<id>.json\` in the workspace (with MCP, call \`create_host\`, then \`validate_host\` to see where each target resolves on this machine).
+2. Each key under \`targets\` becomes a kind named \`<id>-<target>\`, so tools can then be created like any built-in kind.
+3. \`id\` is lowercase kebab-case and cannot reuse a built-in host id. Target \`type\` is \`folder\` (default, installs the whole tool folder) or \`file\` (installs one file with the target's \`extension\`).
+4. \`path\` is where the target lives. It starts with a variable, \`~\` or an absolute path. Variables: \`{home}\`, \`{documents}\`, \`{appData}\`, \`{programFiles}\`, \`{installPath}\`, \`{version}\`. Use \`{ "windows": "...", "mac": "..." }\` when the two platforms differ. Using \`{installPath}\` or \`{version}\` makes the target version-specific: the user then picks the app's install folder in ${HubConfig.productName}, or you add \`detect\` so it is found automatically.
+5. \`detect\` is optional. \`exists\` lists paths whose presence means the app is installed. \`scan\` lists folders whose sub-folders are installed copies (filtered by the \`match\` regex; the first capture group of \`version\` is the version label).
+6. Optional, but they make later tool building much better: a target's \`setup\` (what the user does after installing so the app loads it), the host's \`notes\` (scripting language/API, file format, gotchas, for agents building tools) and \`docs\` (links).
+
+Example (\`hosts/my-editor.json\`):
+
+\`\`\`json
+{
+  "id": "my-editor",
+  "displayName": "My Editor",
+  "icon": "code",
+  "detect": { "exists": ["{home}/.my-editor"] },
+  "targets": {
+    "plugins": { "type": "folder", "path": "{home}/.my-editor/plugins", "setup": "Enable it in Settings > Plugins." },
+    "snippets": { "type": "file", "extension": ".json", "path": "{home}/.my-editor/snippets" }
+  },
+  "notes": "Plugins are JavaScript modules exporting activate(api).",
+  "docs": ["https://example.com/my-editor/plugins"]
+}
+\`\`\``
+
 /** Spec body shared by every output (no top-level title). */
 function specBody(): string {
   return `${HubConfig.productName} installs "tools" into creative apps. A tool is a folder with a \`tool.manifest.json\` and the files to install.
@@ -67,6 +106,10 @@ function specBody(): string {
 ${WORKFLOW_RULES}
 
 ${MANIFEST_RULES}
+
+${EDITING_RULES}
+
+${HOST_RULES}
 
 ## Tool kinds
 
@@ -107,6 +150,8 @@ ${specBody()}
 ## Asking for a tool
 
 When the user asks for a new tool: choose the kind, create \`<Tool Name>/\` with \`tool.manifest.json\` and the payload files, then, if the MCP server is connected, call \`dev_install\` so it is ready to test in the host app (workspace tools are live-linked, so later edits show up immediately). Without MCP, leave the finished tool in the workspace: ${HubConfig.productName} notices new tools and installs them itself, so do not tell the user to click Install. Starter examples are in \`_examples/\`.
+
+When the user asks to change an existing tool, follow "Editing an existing tool" above: edit its folder in place and keep its \`id\`, folder name and \`version\`.
 `
 }
 
@@ -115,7 +160,7 @@ export const CLAUDE_MD = `@AGENTS.md\n`
 export function buildSkillMd(): string {
   return `---
 name: new-hub-tool
-description: Create or edit a Tools Hub tool (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, OS scripts) inside this workspace. Use when the user asks for a new tool, script, plugin, panel, preset or add-on.
+description: Create or edit a Tools Hub tool, or add a new host app (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, OS scripts) inside this workspace. Use when the user asks for a new tool, script, plugin, panel, preset or add-on.
 ---
 
 # New Tools Hub tool
@@ -129,7 +174,39 @@ Follow \`AGENTS.md\` in the workspace root; it is the source of truth for the ma
 5. Install it for testing: call \`dev_install\` when the MCP server is connected (workspace tools are live-linked); otherwise leave the finished tool in the workspace: Tools Hub installs new tools itself, so do not tell the user to click Install. Publishing is optional and always the user's decision; do not push it on solo users.
 
 If the Tools Hub MCP server is connected, prefer its \`create_tool\`, \`validate_tool\` and \`dev_install\` tools.
+
+## Editing an existing tool
+
+If the user wants to change a tool that already exists, do not create a new one. Follow "Editing an existing tool" in \`AGENTS.md\`: edit the tool's folder in place and keep its \`id\`, folder name and \`version\`. With MCP, use \`get_tool\` then \`update_tool\`.
 `
+}
+
+export interface HostPromptOptions {
+  appName?: string
+  workspacePath?: string
+  /** Folders Tools Hub already found for this app on the user's computer (starting points for the AI). */
+  found?: string[]
+  /** Run by Tools Hub without a person watching. */
+  unattended?: boolean
+}
+
+/** One self-contained prompt that asks any AI to define a host app (a custom app tools can be installed into). */
+export function buildHostPrompt(opts: HostPromptOptions = {}): string {
+  const app = opts.appName?.trim() || '<the app I use, e.g. Cursor, Ableton Live, Rive>'
+  return `Add "${app}" as a host app in ${HubConfig.productName}, so I can build and install tools for it.
+
+Work out, from what you know about ${app} and its documentation:
+- Every kind of thing a user can add to it (scripts, plugins, add-ons, devices, presets, skills, ...). Each becomes its own target.
+- Where ${app} loads each kind from on Windows and macOS. Prefer user-level folders (a User Library, Documents or ~/.app folder) over bundled program folders, and only include folders the app really reads from.
+- What the user must do after installing so ${app} picks it up (enable it, restart, choose it in a menu). Put that in the target's \`setup\`.
+- What an agent needs to build these tools (scripting language/API, file format, gotchas). Put that in \`notes\`, with documentation links in \`docs\`.
+${opts.unattended ? '\nYou are running unattended: do not ask questions. If you are unsure about a folder, still include your best answer and say so in the target summary.\n' : ''}${opts.found?.length ? `\nTools Hub already found these on my computer, as a starting point:\n${opts.found.map((f) => `- ${f}`).join('\n')}\n` : ''}
+Deliver it using the first option that applies:
+1. You have the ${HubConfig.productName} MCP tools: call \`find_app\` to see where ${app} is on this computer, \`check_paths\` to confirm your folders, then \`create_host\` (it shows where each folder resolves).
+2. You can write files${opts.workspacePath ? `: create \`hosts/<id>.json\` inside ${opts.workspacePath}` : ': create `hosts/<id>.json` in my Tools Hub workspace folder'}.
+3. Otherwise reply with the host JSON in one code block. I will paste it into ${HubConfig.productName} (Add host app, Set it up manually, Advanced, Edit as JSON).
+
+${HOST_RULES}`
 }
 
 export interface ChatPromptOptions {
@@ -180,6 +257,104 @@ Rules:
 
 ${MANIFEST_RULES}
 
-${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : TOOL_KINDS)}${hostKinds.length ? `\n\nExample (copy the exact field names, e.g. \`installDetection.method\`, not \`type\`):\n\n${buildKindExample(hostKinds[0].key, idSpec)}` : ''}`}
+${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : allKinds())}${hostKinds.length ? `\n\nExample (copy the exact field names, e.g. \`installDetection.method\`, not \`type\`):\n\n${buildKindExample(hostKinds[0].key, idSpec)}` : ''}`}
 Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool automatically.`
+}
+
+// ─── Edit prompt ─────────────────────────────────────────────────────────────
+
+/** Total bytes of file text inlined into an edit prompt for chat-only AIs. */
+export const EDIT_INLINE_CAP = 60 * 1024
+
+export interface EditPromptFile {
+  /** Path relative to the tool folder, forward slashes. */
+  path: string
+  size: number
+  /** File text, when it is a text file small enough to inline. Binary or oversized files omit it. */
+  text?: string
+}
+
+export interface EditPromptOptions {
+  toolName: string
+  toolId: string
+  version: string
+  hostLabel: string
+  kindLabel?: string
+  /** Absolute folder of the (workspace) tool. */
+  toolDir: string
+  files: EditPromptFile[]
+  /** What the user wants changed. */
+  request: string
+  inlineCap?: number
+}
+
+export interface InlineSelection {
+  inlined: Array<EditPromptFile & { text: string }>
+  skipped: Array<{ path: string; reason: 'binary or unreadable' | 'over the size limit' }>
+}
+
+/** Pick which files fit under the cap, in the order given (so put the manifest first). Small files still fit after a large one is skipped. */
+export function selectInlineFiles(files: EditPromptFile[], cap: number = EDIT_INLINE_CAP): InlineSelection {
+  const inlined: InlineSelection['inlined'] = []
+  const skipped: InlineSelection['skipped'] = []
+  let used = 0
+  for (const f of files) {
+    if (f.text === undefined) {
+      skipped.push({ path: f.path, reason: 'binary or unreadable' })
+    } else if (used + f.size > cap) {
+      skipped.push({ path: f.path, reason: 'over the size limit' })
+    } else {
+      used += f.size
+      inlined.push({ ...f, text: f.text })
+    }
+  }
+  return { inlined, skipped }
+}
+
+function fenceFor(text: string): string {
+  const longest = (text.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0)
+  return '`'.repeat(Math.max(3, longest + 1))
+}
+
+/** One self-contained prompt that edits an existing tool in place. Works for MCP agents, file-capable agents and chat-only apps. */
+export function buildEditPrompt(opts: EditPromptOptions): string {
+  const { inlined, skipped } = selectInlineFiles(opts.files, opts.inlineCap)
+  const app = opts.kindLabel ? `${opts.hostLabel} (${opts.kindLabel})` : opts.hostLabel
+
+  const contents = inlined
+    .map((f) => {
+      const fence = fenceFor(f.text)
+      return `### \`${f.path}\`\n${fence}\n${f.text.replace(/\n$/, '')}\n${fence}`
+    })
+    .join('\n\n')
+  const notShown = skipped.length
+    ? `Not shown (${skipped.map((s) => `\`${s.path}\` ${s.reason}`).join(', ')}). Ask me if you need them.`
+    : ''
+
+  return `You are helping me change an existing "tool" in ${HubConfig.productName}, a desktop app that installs scripts and plugins into creative apps.
+
+Tool: ${opts.toolName} (id: ${opts.toolId})
+App: ${app}
+Version: ${opts.version}
+Folder: ${opts.toolDir}
+
+What should change: ${opts.request.trim() || '<describe the change here>'}
+
+Deliver it using the first option that applies:
+1. You have the ${HubConfig.productName} MCP tools (\`get_tool\`, \`update_tool\`, \`validate_tool\`, \`dev_install\`): call \`get_tool\` with the id, then \`update_tool\` with the full contents of each changed file, then \`validate_tool\`. Nothing else is needed.
+2. You can read and write files: edit the files in place at the folder above.
+3. Otherwise: reply with the complete contents of each changed file, named exactly as listed below, or a downloadable .zip with the same layout. I will drop it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
+
+Rules:
+- Edit in place. Keep the id \`${opts.toolId}\`, the folder name and version \`${opts.version}\` exactly as they are. Do not create a new tool or a copy.
+- Keep \`tool.manifest.json\` valid. Change it only if the request needs it.
+- Do not touch other tools or any file outside this folder.
+- Do not include secrets, \`node_modules/\`, \`.git/\` or build output.
+
+${MANIFEST_RULES}
+
+Files in this tool:
+${opts.files.map((f) => `- \`${f.path}\``).join('\n')}
+${contents ? `\nCurrent contents, for working without file access:\n\n${contents}\n` : ''}${notShown ? `\n${notShown}\n` : ''}
+When done, reply with one line on what to try in the app. Do not give install steps.`
 }

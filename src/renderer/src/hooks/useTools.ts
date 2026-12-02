@@ -53,6 +53,19 @@ export function useTools() {
     })
   }, [loadData])
 
+  // A host app was added/changed: re-detect so its tools get install targets.
+  useEffect(() => {
+    return window.api.onHostsUpdated(() => {
+      loadData(false, true)
+    })
+  }, [loadData])
+
+  useEffect(() => {
+    return window.api.onInstallNote(({ toolName, note }) => {
+      toast.info(`${toolName}: ${note}`, { duration: 8000 })
+    })
+  }, [])
+
   // Listen for install progress
   useEffect(() => {
     const cleanup = window.api.onInstallProgress((progress: InstallProgress) => {

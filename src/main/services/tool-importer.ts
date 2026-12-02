@@ -13,6 +13,7 @@ import {
   readSync,
   closeSync,
 } from 'fs'
+import type { IncomingFile } from './tool-update'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'path'
 import AdmZip from 'adm-zip'
 import type { ToolManifest } from '../../shared/types'
@@ -27,10 +28,12 @@ import {
   DEFAULT_IGNORES,
   copyToolDir,
   createIgnoreMatcher,
+  listToolFiles,
   loadToolIgnore,
   parseIgnoreFile,
   type IgnoreMatcher,
 } from './tool-files'
+import { planToolUpdate, updateToolFiles } from './tool-update'
 import { inferTool, invalidKeysFromErrors, repairManifest } from './tool-inferrer'
 import {
   MANIFEST_FILE,
@@ -59,7 +62,7 @@ const LOOSE_EXTS = new Set([
   '.unitypackage', '.tox', '.atn', '.abr', '.pat', '.zxp',
 ])
 
-const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '_archive', '_ai-context'])
+const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '_archive', '_ai-context', 'hosts'])
 
 function fail(code: string, error: string, details?: string[]): { ok: false; code: string; error: string; details?: string[] } {
   return { ok: false, code, error, details }
@@ -123,9 +126,115 @@ function collectFiles(dir: string, matcher: IgnoreMatcher = loadToolIgnore(dir))
 
 // ─── Analysis ────────────────────────────────────────────────────────────────
 
+/** A tool already in the workspace, so a matching drop can update it instead of being rejected as a duplicate. */
+export interface WorkspaceToolRef {
+  id: string
+  name: string
+  dir: string
+}
+
 export interface ImportContext {
   author: string
   existingIds: Set<string>
+  workspaceTools?: WorkspaceToolRef[]
+}
+
+// ─── Updating an existing tool ───────────────────────────────────────────────
+
+/** Files of `toolDir` a loose file could replace: same name, anywhere in the tool (never the manifest). */
+function looseTargets(toolDir: string, file: string): string[] {
+  const base = basename(file)
+  return listToolFiles(toolDir).filter((rel) => rel !== MANIFEST_FILE && basename(rel) === base)
+}
+
+function zipManifest(zipPath: string): Record<string, unknown> | null {
+  try {
+    const listing = listZip(new AdmZip(zipPath))
+    if ('error' in listing) return null
+    const entry = listing.entries.get(MANIFEST_FILE)
+    return entry ? (JSON.parse(entry.getData().toString('utf-8')) as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+/** What a dropped folder, zip or loose file would write into `toolDir`. */
+function incomingFromPath(src: string, toolDir: string): Result<{ files: IncomingFile[] }> {
+  let st
+  try {
+    st = statSync(src)
+  } catch {
+    return fail('not_found', `Cannot read ${src}`)
+  }
+  if (st.isDirectory()) {
+    if (isInside(src, toolDir) || isInside(toolDir, src)) return fail('already_there', 'That folder is the tool itself.')
+    return { ok: true, files: listToolFiles(src).map((rel) => ({ rel, read: () => readFileSync(join(src, ...rel.split('/'))) })) }
+  }
+  if (extname(src).toLowerCase() === '.zip') {
+    let zip: AdmZip
+    try {
+      zip = new AdmZip(src)
+    } catch {
+      return fail('bad_zip', 'That zip file could not be opened.')
+    }
+    const listing = listZip(zip)
+    if ('error' in listing) return fail('zip_too_large', listing.error)
+    return { ok: true, files: listing.files.map((rel) => ({ rel, read: () => listing.entries.get(rel)!.getData() })) }
+  }
+  const targets = looseTargets(toolDir, src)
+  if (targets.length !== 1) {
+    return fail('no_match', targets.length ? `Several files in the tool are named "${basename(src)}".` : `The tool has no file named "${basename(src)}".`)
+  }
+  return { ok: true, files: [{ rel: targets[0], read: () => readFileSync(src) }] }
+}
+
+type UpdateMatch = Pick<ImportAnalysis, 'updatesToolId' | 'updatesToolName' | 'changedFiles'>
+
+/** Does this drop belong to a tool already in the workspace? Folders and zips match by manifest id, loose files by file name. */
+function detectUpdate(ctx: ImportContext, src: string, kind: 'folder' | 'zip' | 'file', manifestId?: string): UpdateMatch {
+  const tools = ctx.workspaceTools
+  if (!tools?.length) return {}
+  let tool: WorkspaceToolRef | undefined
+  if (kind === 'file') {
+    const hits = tools.flatMap((t) =>
+      looseTargets(t.dir, src)
+        .filter((rel) => resolve(join(t.dir, ...rel.split('/'))) !== resolve(src))
+        .map(() => t)
+    )
+    tool = hits.length === 1 ? hits[0] : undefined
+  } else if (manifestId) {
+    tool = tools.find((t) => t.id === manifestId)
+    if (tool && kind === 'folder' && (isInside(src, tool.dir) || isInside(tool.dir, src))) tool = undefined
+  }
+  if (!tool) return {}
+  const incoming = incomingFromPath(src, tool.dir)
+  const plan = incoming.ok ? planToolUpdate(tool.dir, incoming.files) : null
+  return { updatesToolId: tool.id, updatesToolName: tool.name, changedFiles: plan?.ok ? plan.writes.length : undefined }
+}
+
+/**
+ * Update an existing workspace tool from a dropped folder, zip or loose file. The tool keeps its id and
+ * version; files that are not in the drop stay as they are.
+ */
+export function replaceToolFiles(opts: { path: string; toolDir: string }): Result<{ toolDir: string; manifest: ToolManifest; changed: number }> {
+  const existing = readRawManifest(opts.toolDir)
+  if (!existing) return fail('no_manifest', 'The tool has no readable manifest.')
+  const incoming = incomingFromPath(opts.path, opts.toolDir)
+  if (!incoming.ok) return incoming
+
+  const droppedManifest = incoming.files.find((f) => f.rel === MANIFEST_FILE)
+  if (droppedManifest) {
+    try {
+      const theirs = JSON.parse(droppedManifest.read().toString('utf-8')) as { id?: unknown }
+      if (theirs.id !== existing.id) return fail('id_mismatch', `That looks like a different tool (id "${String(theirs.id)}", expected "${String(existing.id)}").`)
+    } catch {
+      return fail('invalid_manifest', 'tool.manifest.json in the drop is not valid JSON.')
+    }
+  }
+
+  const res = updateToolFiles(opts.toolDir, incoming.files)
+  if (!res.ok) return res
+  return { ok: true, toolDir: opts.toolDir, manifest: res.manifest, changed: res.changed }
 }
 
 function inferFolder(dir: string, ctx: ImportContext, forceKindKey?: string): { draft: InferredManifest; fileCount: number } {
@@ -236,23 +345,39 @@ function analyzeOne(p: string, ctx: ImportContext, forceKindKey?: string): Resul
       const z = inferZip(p, ctx, forceKindKey)
       if (!z.ok) return z
       const alreadyManaged = new AdmZip(p).getEntries().some((e) => /(^|\/)tool\.manifest\.json$/i.test(e.entryName))
+      const zipId = alreadyManaged ? zipManifest(p)?.id : undefined
+      const update = detectUpdate(ctx, p, 'zip', typeof zipId === 'string' ? zipId : undefined)
       return {
         ok: true,
-        items: [{ path: p, name: z.draft.manifest.name, isFile: true, isZip: true, fileCount: z.fileCount, alreadyManaged, draft: z.draft }],
+        items: [{ path: p, name: z.draft.manifest.name, isFile: true, isZip: true, fileCount: z.fileCount, alreadyManaged, draft: z.draft, ...update }],
       }
     }
     const draft = inferFile(p, ctx, forceKindKey)
+    const update = detectUpdate(ctx, p, 'file')
     return {
       ok: true,
-      items: [{ path: p, name: draft.manifest.name, isFile: true, isZip: false, fileCount: 1, alreadyManaged: false, draft }],
+      items: [{ path: p, name: draft.manifest.name, isFile: true, isZip: false, fileCount: 1, alreadyManaged: false, draft, ...update }],
     }
   }
 
   if (!st.isDirectory()) return fail('unsupported', 'Only folders, files and zips can be added.')
 
+  const folderId = (dir: string): string | undefined => {
+    const id = readRawManifest(dir)?.id
+    return typeof id === 'string' ? id : undefined
+  }
   const alreadyManaged = existsSync(join(p, MANIFEST_FILE))
   const { draft, fileCount } = inferFolder(p, ctx, forceKindKey)
-  const own: ImportAnalysis = { path: p, name: draft.manifest.name, isFile: false, isZip: false, fileCount, alreadyManaged, draft }
+  const own: ImportAnalysis = {
+    path: p,
+    name: draft.manifest.name,
+    isFile: false,
+    isZip: false,
+    fileCount,
+    alreadyManaged,
+    draft,
+    ...(alreadyManaged ? detectUpdate(ctx, p, 'folder', folderId(p)) : {}),
+  }
 
   // A plain grouping folder (e.g. "Ae/" holding several tool folders): offer each child instead.
   let entries: import('fs').Dirent[] = []
@@ -271,7 +396,8 @@ function analyzeOne(p: string, ctx: ImportContext, forceKindKey?: string): Resul
       const c = inferFolder(childPath, { ...ctx, existingIds: seen })
       if (managed || c.draft.kindKey) {
         seen.add(c.draft.manifest.id)
-        children.push({ path: childPath, name: c.draft.manifest.name, isFile: false, isZip: false, fileCount: c.fileCount, alreadyManaged: managed, draft: c.draft })
+        const update = managed ? detectUpdate(ctx, childPath, 'folder', folderId(childPath)) : {}
+        children.push({ path: childPath, name: c.draft.manifest.name, isFile: false, isZip: false, fileCount: c.fileCount, alreadyManaged: managed, draft: c.draft, ...update })
       }
     }
     if (children.length) return { ok: true, items: children }

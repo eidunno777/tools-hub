@@ -22,12 +22,51 @@ Required fields: `id`, `name`, `description`, `category`, `toolType`, `version`,
 - `id`: lowercase kebab-case (`my-tool`). Stable forever; changing it loses install history.
 - `version`: semver `1.2.3`.
 - `downloadUrl`: always `""` for tools in a workspace or shared folder.
-- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`).
+- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, or the id of a custom host from `hosts/*.json`).
 - `icon`: a lucide icon name, for example `wand-sparkles`, `box`, `film`.
 - `installDetection.relativePath` is relative to the host's install folder, not to the tool folder. For single-file tools it equals `fileName`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with `//`.
 - `host_tool` manifests also need `host` and `target`.
 - The hub fills `publishedAt` and `publishedBy` itself. Do not write them.
+
+## Editing an existing tool
+
+When the user asks to change a tool that already exists, do not create a new one.
+
+1. Find its folder: the tool whose `tool.manifest.json` has the matching `id` (with MCP, call `get_tool`).
+2. Edit the files in place. Keep the `id`, the folder name and `version` exactly as they are. Do not make a copy.
+3. Keep the manifest valid. With MCP, `update_tool` writes the files, validates them and keeps the version.
+4. Leave other tools alone. Do not bump `version`; Publish does that.
+5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto Tools Hub, which updates the tool in place. Files you leave out stay as they are.
+6. Finish with one line on what to try in the app.
+
+## Adding a host app
+
+If the user wants tools for software that is not in the kind table (a developer or AI tool such as Cursor or Claude Code, or another creative app), define the app once as a host. Do not fall back to an `os` installer for it.
+
+1. Write `hosts/<id>.json` in the workspace (with MCP, call `create_host`, then `validate_host` to see where each target resolves on this machine).
+2. Each key under `targets` becomes a kind named `<id>-<target>`, so tools can then be created like any built-in kind.
+3. `id` is lowercase kebab-case and cannot reuse a built-in host id. Target `type` is `folder` (default, installs the whole tool folder) or `file` (installs one file with the target's `extension`).
+4. `path` is where the target lives. It starts with a variable, `~` or an absolute path. Variables: `{home}`, `{documents}`, `{appData}`, `{programFiles}`, `{installPath}`, `{version}`. Use `{ "windows": "...", "mac": "..." }` when the two platforms differ. Using `{installPath}` or `{version}` makes the target version-specific: the user then picks the app's install folder in Tools Hub, or you add `detect` so it is found automatically.
+5. `detect` is optional. `exists` lists paths whose presence means the app is installed. `scan` lists folders whose sub-folders are installed copies (filtered by the `match` regex; the first capture group of `version` is the version label).
+6. Optional, but they make later tool building much better: a target's `setup` (what the user does after installing so the app loads it), the host's `notes` (scripting language/API, file format, gotchas, for agents building tools) and `docs` (links).
+
+Example (`hosts/my-editor.json`):
+
+```json
+{
+  "id": "my-editor",
+  "displayName": "My Editor",
+  "icon": "code",
+  "detect": { "exists": ["{home}/.my-editor"] },
+  "targets": {
+    "plugins": { "type": "folder", "path": "{home}/.my-editor/plugins", "setup": "Enable it in Settings > Plugins." },
+    "snippets": { "type": "file", "extension": ".json", "path": "{home}/.my-editor/snippets" }
+  },
+  "notes": "Plugins are JavaScript modules exporting activate(api).",
+  "docs": ["https://example.com/my-editor/plugins"]
+}
+```
 
 ## Tool kinds
 
@@ -92,7 +131,7 @@ Required fields: `id`, `name`, `description`, `category`, `toolType`, `version`,
 - `id`: lowercase kebab-case (`my-tool`). Stable forever; changing it loses install history.
 - `version`: semver `1.2.3`.
 - `downloadUrl`: always `""` for tools in a workspace or shared folder.
-- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`).
+- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, or the id of a custom host from `hosts/*.json`).
 - `icon`: a lucide icon name, for example `wand-sparkles`, `box`, `film`.
 - `installDetection.relativePath` is relative to the host's install folder, not to the tool folder. For single-file tools it equals `fileName`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with `//`.

@@ -1,5 +1,6 @@
 import type { Catalog, DetectedApps, InstallResult, InstallProgress } from '../../shared/types'
 import type { HubSettings, ToolSource } from '../../shared/settings-types'
+import type { HostDef, HostSaveResult, HostSuggestion, HostsSnapshot, HostTestResult, HostResearchEvent, ResearchAgentInfo } from '../../shared/host-defs'
 import type {
   BumpKind,
   CreateToolRequest,
@@ -15,9 +16,13 @@ import type {
   GenerateRequest,
   GenerateAllResponse,
   RepairResponse,
+  UpdateToolRequest,
+  UpdateToolResponse,
+  EditContextResponse,
   McpClientId,
   McpClientStatus,
   McpConnectResult,
+  McpVerifyResult,
 } from '../../shared/authoring-types'
 
 export interface ElectronAPI {
@@ -26,6 +31,7 @@ export interface ElectronAPI {
 
   getCatalog: () => Promise<Catalog>
   getDetectedApps: () => Promise<DetectedApps>
+  getAppIcons: () => Promise<Record<string, string>>
   checkInstallStatus: (toolId: string) => Promise<string>
   checkPerVersionStatus: (toolId: string) => Promise<Record<string, string>>
   getLinkedTools: () => Promise<string[]>
@@ -35,6 +41,7 @@ export interface ElectronAPI {
   refreshCatalog: () => Promise<Catalog>
   onCatalogUpdated: (callback: () => void) => () => void
   onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
+  onInstallNote: (callback: (info: { toolName: string; note: string }) => void) => () => void
 
   // ─── Settings ────────────────────────────────────────────────────────────
   getSettings: () => Promise<HubSettings>
@@ -44,6 +51,20 @@ export interface ElectronAPI {
   openFolderDialog: () => Promise<string | null>
   getManifestErrors: () => Promise<Array<{ path: string; errors: string[] }>>
 
+  // ─── Host apps ───────────────────────────────────────────────────────────
+  getHosts: () => Promise<HostsSnapshot>
+  saveHost: (def: HostDef, dir: string) => Promise<HostSaveResult>
+  deleteHost: (file: string) => Promise<HostSaveResult>
+  testHost: (def: HostDef, appPath?: string) => Promise<{ result?: HostTestResult; errors: string[] }>
+  listResearchAgents: () => Promise<ResearchAgentInfo[]>
+  startHostResearch: (appName: string, agentId: ResearchAgentInfo['id']) => Promise<{ ok: boolean; error?: string }>
+  cancelHostResearch: () => Promise<void>
+  onHostResearchEvent: (callback: (ev: HostResearchEvent) => void) => () => void
+  addKnownApp: (appId: string, dir: string) => Promise<HostSaveResult>
+  suggestHostFolders: (opts: { name: string; appPath?: string }) => Promise<HostSuggestion[]>
+  pickHostFolder: (opts: { title?: string; defaultPath?: string; appPath?: string }) => Promise<{ path: string; template: string } | null>
+  onHostsUpdated: (callback: () => void) => () => void
+
   // ─── Authoring ───────────────────────────────────────────────────────────
   createTool: (spec: CreateToolRequest) => Promise<CreateToolResponse>
   validateTool: (toolId: string) => Promise<ValidateResponse>
@@ -51,7 +72,15 @@ export interface ElectronAPI {
   pullTool: (toolId: string) => Promise<ApiResult<{ version: string }>>
   getToolDiff: (toolId: string) => Promise<DiffResponse>
   openToolFolder: (toolId: string) => Promise<ApiResult>
+  openFigmaManifest: (toolId: string) => Promise<{ ok: boolean; error?: string }>
+  showToolContextMenu: (toolId: string) => Promise<void>
   openWorkspaceFolder: () => Promise<ApiResult>
+
+  // ─── Edit with AI ────────────────────────────────────────────────────────
+  getEditContext: (toolId: string) => Promise<EditContextResponse>
+  makeEditableCopy: (toolId: string) => Promise<EditContextResponse>
+  updateToolFiles: (req: UpdateToolRequest) => Promise<UpdateToolResponse>
+  onEditTool: (callback: (toolId: string) => void) => () => void
 
   // ─── Bring your own tools ────────────────────────────────────────────────
   getPathForFile: (file: File) => string
@@ -67,6 +96,8 @@ export interface ElectronAPI {
   connectMcp: (ids: McpClientId[]) => Promise<McpConnectResult[]>
   disconnectMcp: (ids: McpClientId[]) => Promise<McpConnectResult[]>
   getMcpSnippet: () => Promise<string>
+  verifyMcp: () => Promise<McpVerifyResult>
+  dismissMcpRestart: (id: McpClientId) => Promise<void>
 
   // ─── App updates ─────────────────────────────────────────────────────────
   getAppVersion: () => Promise<string>

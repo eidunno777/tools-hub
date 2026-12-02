@@ -1,10 +1,9 @@
-import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, ArrowUpCircle } from 'lucide-react'
-import { getIcon } from '../lib/icons'
+import { Download, Check, X, Loader2, ExternalLink, AlertCircle, RefreshCw, ArrowUpCircle, FolderOpen } from 'lucide-react'
 import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../../shared/types'
 import { nodeSatisfies } from '../../../shared/node-version'
 import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
 import { HubConfig } from '../../../shared/hub.config'
-import { DraftBadge, LiveLinkBadge, PublishButton, SourceChip } from './ToolAuthoringBar'
+import { DraftBadge, EditButton, PublishButton, SourceChip } from './ToolAuthoringBar'
 
 const RELEASES_URL = `https://github.com/${HubConfig.releasesRepo}/releases/latest`
 
@@ -156,7 +155,10 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
       : []
 
   const hasVersions = appVersions.length > 0
-  const isExternal = tool.toolType === 'figma_plugin'
+  const isFigma = tool.toolType === 'figma_plugin'
+  // Figma can't be installed into automatically: a plugin with local files is staged, then imported by hand.
+  const isFigmaLocal = isFigma && !!tool._toolDir
+  const isExternal = isFigma && !isFigmaLocal
 
   // Per-version status from backend
   const versionStatus = toolState.versionStatus || {}
@@ -175,7 +177,10 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
     }
   }
 
-  const Icon = getIcon(tool.icon)
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault()
+    void window.api.showToolContextMenu(tool.id)
+  }
 
   // Simple tools (no app versions needed): OS tools, Figma plugins, bundle tools, etc.
   if (!tool.requiresAppVersion) {
@@ -187,29 +192,24 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
     const showNodeCta = !!nodeRequired && !nodeOk && installStatus !== 'installed'
 
     return (
-      <div className="p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }}>
-        <div className="flex items-center gap-4">
-          <div
-            className="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
-            style={{ backgroundColor: categoryColor + '20' }}
-          >
-            <Icon size={20} style={{ color: categoryColor }} />
-          </div>
-
+      <div className="group/card p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }} onContextMenu={handleContextMenu}>
+        <div className="flex items-start gap-4">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-medium text-sm truncate">{tool.name}</span>
               <span className="text-xs text-white/30">v{tool.version}</span>
               <SourceChip tool={tool} />
 <DraftBadge tool={tool} />
-              <LiveLinkBadge linked={toolState.linked} />
             </div>
             <p className="text-xs text-white/40 mt-1.5 truncate">{tool.description}</p>
           </div>
-          <PublishButton tool={tool} />
+          <div className="flex items-start gap-2 shrink-0">
+            <EditButton tool={tool} />
+            <PublishButton tool={tool} />
+          </div>
         </div>
 
-        <div className="mt-3 ml-14">
+        <div className="mt-3">
           {showNodeCta ? (
             <a
               href="https://nodejs.org/en/download"
@@ -285,9 +285,23 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
               onClick={() => handleInstall()}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-xs text-white/50 hover:bg-white/10 hover:text-white/80 hover:border-white/20 transition-colors cursor-pointer"
             >
-              <span>Install</span>
+              <span>{isFigmaLocal ? 'Download Plugin' : 'Install'}</span>
               <Download size={10} />
             </button>
+          )}
+
+          {isFigmaLocal && (installStatus === 'installed' || installStatus === 'update_available') && (
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                onClick={() => window.api.openFigmaManifest(tool.id)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-xs text-white/60 hover:bg-white/10 hover:text-white/90 hover:border-white/20 transition-colors cursor-pointer"
+                title="Shows manifest.json in your file manager and copies its path"
+              >
+                <FolderOpen size={10} />
+                <span>Open Manifest</span>
+              </button>
+              <span className="text-[11px] text-white/30">Figma: Plugins &gt; Development &gt; Import plugin from manifest…</span>
+            </div>
           )}
         </div>
       </div>
@@ -310,44 +324,33 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
   const isBulkInstalling = installStatus === 'installing'
 
   return (
-    <div className="p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }}>
-      <div className="flex items-center gap-4">
-        <div
-          className="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
-          style={{ backgroundColor: categoryColor + '20' }}
-        >
-          <Icon size={20} style={{ color: categoryColor }} />
-        </div>
-
+    <div className="group/card p-4 rounded-xl border border-white/[0.06] hover:brightness-125 transition-colors" style={{ backgroundColor: '#1c1c1c' }} onContextMenu={handleContextMenu}>
+      <div className="flex items-start gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm truncate">{tool.name}</span>
             <span className="text-xs text-white/30">v{tool.version}</span>
             <SourceChip tool={tool} />
 <DraftBadge tool={tool} />
-            <LiveLinkBadge linked={toolState.linked} />
           </div>
           <p className="text-xs text-white/40 mt-1.5 truncate">{tool.description}</p>
         </div>
 
-        {allInstalled && !someUpdatable && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-medium shrink-0">
-            <Check size={12} />
-            <span>All Installed</span>
-          </div>
-        )}
         {allInstalled && someUpdatable && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/10 text-amber-400 text-xs font-medium shrink-0">
             <RefreshCw size={12} />
             <span>Updates Available</span>
           </div>
         )}
-        <PublishButton tool={tool} />
+        <div className="flex items-start gap-2 shrink-0">
+          <EditButton tool={tool} />
+          <PublishButton tool={tool} />
+        </div>
       </div>
 
       {/* Version pills */}
       {hasVersions ? (
-        <div className="mt-3 ml-14">
+        <div className="mt-3">
           <div className="flex flex-wrap gap-1.5">
             {appVersions.map((version) => (
               <VersionPill
@@ -384,7 +387,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           )}
         </div>
       ) : managerTooOld ? (
-        <div className="mt-2 ml-14">
+        <div className="mt-2">
           <button
             onClick={() => window.api.openUrl(RELEASES_URL)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer"
@@ -396,7 +399,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           </button>
         </div>
       ) : (
-        <div className="mt-2 ml-14">
+        <div className="mt-2">
           <p className="text-xs text-amber-400/60">
             No {appDisplayName(tool)} installation found
           </p>

@@ -1,7 +1,7 @@
 import { extname, basename } from 'path'
 import type { ToolManifest } from '../../shared/types'
 import type { Confidence, InferredManifest } from '../../shared/authoring-types'
-import { TOOL_KINDS, buildManifestForKind, getKind, toKebab, type ToolKind } from '../../shared/tool-kinds'
+import { allKinds, buildManifestForKind, getKind, toKebab, type ToolKind } from '../../shared/tool-kinds'
 
 /**
  * tool-inferrer.ts: turns "a folder/file someone dropped in" into a draft
@@ -324,7 +324,7 @@ function pickMain(kind: ToolKind, files: string[]): string | undefined {
 
 /** Every kind a user can choose when the host is unclear. */
 export function allKindKeys(): string[] {
-  return TOOL_KINDS.map((k) => k.key)
+  return allKinds().map((k) => k.key)
 }
 
 // ─── Repair ──────────────────────────────────────────────────────────────────

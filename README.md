@@ -2,13 +2,14 @@
 
 A free desktop app for creative artists and teams to **install, update, author and share tools** across their creative apps. It runs on macOS and Windows, with no accounts and no servers.
 
-Supports After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, and plain OS scripts.
+Supports After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, and plain OS scripts. Add any other app yourself under **Settings → Host Apps**, with no code.
 
 - **Install & update** tools from a shared folder (Google Drive, Dropbox, OneDrive, iCloud, a NAS or any local folder) or a GitHub repo.
-- **Make tools** in a private Workspace. Pick a host app and tool type, and the hub writes the manifest and starter files.
+- **Make tools** in a private Workspace, two ways: **New tool** (copy a prompt into any AI), or a **connected AI agent** (MCP plus the `new-hub-tool` skill) that you just ask. The hub knows where each tool goes.
+- **Edit tools** from the card: click the pencil or right-click → **Edit with AI**. Drop a chatbot's result back onto the window to **Replace** the tool.
 - **Publish** with one click. The hub bumps the version and copies the tool to your shared folder. Teammates see an *Update* badge.
-- **Bring your own tools**: drag a folder, file or zip onto the window and the hub works out what it is.
-- **AI-friendly**: your Workspace explains itself to Cursor, Claude Code, Codex and others, and there's a built-in MCP server.
+- **Bring your own tools**: drag a folder, file or zip onto the window and the hub works out what it is. If it matches a tool you already have, it offers to update that tool.
+- **AI-friendly**: your Workspace explains itself to Cursor, Claude Code, Codex and others. **Settings → AI Agents** connects Cursor, Claude Desktop, Claude Code and Codex in one click, checks the connection, and installs the skill.
 
 ## Install
 
@@ -33,10 +34,11 @@ After this first launch, in-app updates install without prompts. Tools the hub i
 ## Getting started
 
 1. **First launch**: the onboarding wizard asks whether you make tools and where to keep your Workspace. It also asks which shared folder to use. Every setting can be changed later under **Settings**.
-2. **Install**: tools from your sources appear as cards. Click **Install**. Only hosts that are detected on your machine can be targeted.
-3. **Make a tool**: click **New tool**, pick the host app and type, then name it. Edit the files and press **Install** to test live in the host (workspace tools are linked, so edits show up immediately).
-4. **Publish**: click **Publish** on a draft. Pick *patch*, *minor* or *major*. The tool lands in your shared folder.
-5. **Share**: teammates add the same shared folder as a source.
+2. **Install**: tools from your sources appear as cards, grouped by app in the sidebar (hover it to expand). Click **Install**. Only hosts that are detected on your machine can be targeted.
+3. **Make a tool**: click **+ → New tool**, pick the host app and type, name it, and click **Copy prompt** for any AI. Or connect an agent under **Settings → AI Agents** and just ask it. Workspace tools are live-linked, so edits show up in the host immediately.
+4. **Edit a tool**: click the pencil on a card (or right-click → **Edit with AI**), say what should change and paste the prompt. For a tool from a shared folder, **Copy & edit** makes your own copy first.
+5. **Publish**: click **Publish** on a draft. Pick *patch*, *minor* or *major*. The tool lands in your shared folder.
+6. **Share**: teammates add the same shared folder as a source.
 
 ## Concepts
 
@@ -46,8 +48,10 @@ After this first launch, in-app updates install without prompts. Tools the hub i
 | **Workspace** | Your private folder of tools being authored. Tools show a *Draft* badge and a Publish button. Git is optional. |
 | **Tool** | A folder with `tool.manifest.json` plus its files. Found by scanning up to 2 levels deep. |
 | **Host adapter** | `src/main/hosts/*` detects installed apps and versions, and resolves install paths. |
+| **Custom host** | A `hosts/<id>.json` file (workspace, trusted shared folder, or this computer) that adds an app without code. |
+| **MCP server** | Lets a connected AI agent list apps, create, edit, validate, install and publish tools (publishing asks you first). |
 | **Install ledger** | `userData/installs.json` records installed versions. It drives update detection and uninstall. |
-| **Settings** | `userData/settings.json` holds sources, workspace, and host path overrides. |
+| **Settings** | `userData/settings.json` holds sources, workspace, and host path overrides. Sections: Tool Sources, Host Apps, AI Agents. |
 
 ## Trust
 
@@ -59,7 +63,7 @@ GitHub sources and newly added shared folders default to **untrusted**. Installi
 - [Making tools with AI](docs/AI-TOOL-SPEC.md)
 - [Manifest reference](docs/MANIFEST.md) · [JSON Schema](schema/tool.manifest.v1.json)
 - [Sources](docs/SOURCES.md)
-- [Host adapters](docs/HOSTS.md)
+- [Host adapters and custom hosts](docs/HOSTS.md) · [Host JSON Schema](schema/host.manifest.v1.json)
 - [Installing (unsigned builds)](docs/INSTALL.md)
 - [Keeping your workspace in git](docs/GIT-RECIPE.md)
 - [For artists](docs/FOR-ARTISTS.md)

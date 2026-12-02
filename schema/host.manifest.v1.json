@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Tools Hub host definition",
+  "description": "Describes a host app (any software with files tools can be installed into). Save as hosts/<id>.json in the workspace, a shared folder, or the personal hosts folder.",
+  "type": "object",
+  "required": ["id", "displayName", "targets"],
+  "additionalProperties": false,
+  "patternProperties": { "^//": { "type": "string" } },
+  "definitions": {
+    "platformPath": {
+      "description": "Variables: {home} {documents} {appData} {programFiles} {installPath} {version}. Must start with a variable, ~ or an absolute path.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "windows": { "type": "string", "minLength": 1 },
+            "mac": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "platformList": {
+      "oneOf": [
+        { "type": "array", "items": { "type": "string" } },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "windows": { "type": "array", "items": { "type": "string" } },
+            "mac": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Lowercase kebab-case. This is the `host` and `category` in tool manifests. Cannot reuse a built-in host id."
+    },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "icon": { "type": "string", "description": "lucide icon name for new tools, e.g. music, box." },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "detect": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How to find installed copies. Omit for apps that are only a config folder.",
+      "properties": {
+        "scan": { "$ref": "#/definitions/platformList", "description": "Folders whose sub-folders are installed copies of the app." },
+        "match": { "type": "string", "description": "Regex a sub-folder name must match." },
+        "version": { "type": "string", "description": "Regex; first capture group is the version label." },
+        "exists": { "$ref": "#/definitions/platformList", "description": "Paths whose existence means the app is installed." }
+      }
+    },
+    "targets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string" },
+          "summary": { "type": "string" },
+          "type": { "enum": ["file", "folder"], "description": "folder (default) installs a whole folder; file installs one file with `extension`." },
+          "extension": { "type": "string", "pattern": "^\\.[A-Za-z0-9_-]{1,12}$" },
+          "path": { "$ref": "#/definitions/platformPath" },
+          "binary": { "type": "boolean" },
+          "setup": { "type": "string", "description": "What the user does after installing so the app loads it, e.g. \"Enable it in Preferences > Add-ons\"." },
+          "starter": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["path", "content"],
+              "additionalProperties": false,
+              "properties": { "path": { "type": "string" }, "content": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "For agents building tools for this app: scripting language/API, file format, how tools are loaded, gotchas."
+    },
+    "docs": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "pattern": "^https?://\\S+$" },
+      "description": "Links to the app's developer documentation."
+    }
+  }
+}

@@ -45,7 +45,7 @@ export function NeedsSetupSection({ items, onGenerate, onChanged }: Props) {
     <section className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.04]">
       <div className="flex items-center gap-2 px-4 py-3">
         <Sparkles size={13} className="text-amber-300/80" />
-        <h2 className="text-xs font-semibold text-amber-200/90 uppercase tracking-wider">
+        <h2 className="text-[13px] font-semibold text-amber-200/90">
           Needs setup ({items.length})
         </h2>
         <p className="text-[11px] text-white/35 hidden sm:block">Found in your folders, but no manifest yet.</p>

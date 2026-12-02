@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { MCP_SERVER_NAME } from './mcp-core'
+import { installSkill, removeSkill, skillState } from './mcp-skills'
 import type { McpClientId, McpClientStatus, McpConnectResult } from '../../shared/authoring-types'
 
 export interface McpServerEntry {
@@ -14,6 +15,8 @@ export interface McpPaths {
   platform: NodeJS.Platform
   /** %APPDATA% on Windows. */
   appData?: string
+  /** %LOCALAPPDATA% on Windows (used to find the Microsoft Store build of Claude Desktop). */
+  localAppData?: string
 }
 
 export interface McpLaunch {
@@ -48,10 +51,58 @@ export function clientConfigPath(id: McpClientId, p: McpPaths): string {
     case 'codex':
       return join(p.home, '.codex', 'config.toml')
     case 'claude-desktop':
-      if (p.platform === 'win32') return join(p.appData ?? join(p.home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json')
+      if (p.platform === 'win32') return claudeDesktopWinConfig(p)
       if (p.platform === 'darwin') return join(p.home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
       return join(p.home, '.config', 'Claude', 'claude_desktop_config.json')
   }
+}
+
+const CLAUDE_CONFIG_FILE = 'claude_desktop_config.json'
+
+/**
+ * Where Claude Desktop keeps claude_desktop_config.json on Windows depends on how and which version
+ * is installed, and it has moved between versions:
+ *   1. %LOCALAPPDATA%\Claude-Data\claude_*        (current Store/MSIX builds)
+ *   2. %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude   (older Store builds)
+ *   3. %APPDATA%\Claude                           (direct installer)
+ * Claude rewrites its config whenever it runs, so among files that exist the newest one is the live one.
+ */
+function claudeDesktopWinCandidates(p: McpPaths): string[] {
+  const local = p.localAppData ?? join(p.home, 'AppData', 'Local')
+  const dirs: string[] = []
+  const addMatching = (parent: string, re: RegExp, tail: string[]): void => {
+    try {
+      for (const d of readdirSync(parent)) if (re.test(d)) dirs.push(join(parent, d, ...tail))
+    } catch {
+      /* folder doesn't exist */
+    }
+  }
+  addMatching(join(local, 'Claude-Data'), /^claude_/i, [])
+  addMatching(join(local, 'Packages'), /^Claude_/i, ['LocalCache', 'Roaming', 'Claude'])
+  dirs.push(join(p.appData ?? join(p.home, 'AppData', 'Roaming'), 'Claude'))
+  return dirs
+}
+
+function claudeDesktopWinConfig(p: McpPaths): string {
+  const dirs = claudeDesktopWinCandidates(p)
+  const files = dirs.map((d) => join(d, CLAUDE_CONFIG_FILE)).filter((f) => existsSync(f))
+  if (files.length) {
+    return files.map((f) => ({ f, t: statSync(f).mtimeMs })).sort((a, b) => b.t - a.t)[0].f
+  }
+  // No config yet: use the first install location that exists on disk, else the classic one.
+  const dir = dirs.find((d) => existsSync(d) || existsSync(dirname(d))) ?? dirs[dirs.length - 1]
+  return join(dir, CLAUDE_CONFIG_FILE)
+}
+
+const RESTART_HINTS: Record<McpClientId, string> = {
+  cursor: 'Turn on "tools-hub" in Settings → MCP.',
+  'claude-desktop': 'Quit Claude from the tray, reopen it, then start a new chat.',
+  'claude-code': 'Start a new session.',
+  codex: 'Quit Codex from the tray, reopen it, then start a new thread.',
+}
+
+const USAGE_NOTES: Partial<Record<McpClientId, string>> = {
+  codex: 'Works in project threads, not ChatGPT chats.',
 }
 
 function isDetected(id: McpClientId, path: string, p: McpPaths): boolean {
@@ -143,27 +194,97 @@ function sameEntry(a: unknown, b: McpServerEntry): boolean {
   return e.command === b.command && JSON.stringify(e.args) === JSON.stringify(b.args)
 }
 
-export function getMcpStatus(p: McpPaths, l: McpLaunch): McpClientStatus[] {
+export type McpEntryState = 'absent' | 'current' | 'stale'
+
+/** Whether a client's config has our entry, and if so whether it matches the current app binary. */
+export function entryState(id: McpClientId, p: McpPaths, l: McpLaunch): McpEntryState {
   const entry = buildServerEntry(l)
+  const configPath = clientConfigPath(id, p)
+  try {
+    if (!existsSync(configPath)) return 'absent'
+    if (id === 'codex') {
+      const toml = readFileSync(configPath, 'utf-8')
+      if (codexConnected(toml, entry)) return 'current'
+      return toml.split(/\r?\n/).some((line) => OURS_RE.test(line)) ? 'stale' : 'absent'
+    }
+    const ours = (readJson(configPath).mcpServers as Record<string, unknown> | undefined)?.[MCP_SERVER_NAME]
+    if (ours === undefined) return 'absent'
+    return sameEntry(ours, entry) ? 'current' : 'stale'
+  } catch {
+    return 'absent' // unreadable config counts as not connected
+  }
+}
+
+export function getMcpStatus(p: McpPaths, l: McpLaunch, restartPending: ReadonlySet<McpClientId> = new Set()): McpClientStatus[] {
   return (['cursor', 'claude-desktop', 'claude-code', 'codex'] as McpClientId[]).map((id) => {
     const configPath = clientConfigPath(id, p)
-    let connected = false
-    try {
-      if (id === 'codex') {
-        connected = existsSync(configPath) && codexConnected(readFileSync(configPath, 'utf-8'), entry)
-        return { id, label: LABELS[id], configPath, detected: isDetected(id, configPath, p), connected }
-      }
-      const servers = readJson(configPath).mcpServers as Record<string, unknown> | undefined
-      connected = sameEntry(servers?.[MCP_SERVER_NAME], entry)
-    } catch {
-      /* unreadable config counts as not connected */
+    const state = entryState(id, p, l)
+    return {
+      id,
+      label: LABELS[id],
+      configPath,
+      detected: isDetected(id, configPath, p),
+      connected: state === 'current',
+      stale: state === 'stale',
+      restartNeeded: state !== 'absent' && restartPending.has(id),
+      restartHint: RESTART_HINTS[id],
+      usageNote: USAGE_NOTES[id],
+      skill: skillState(id, p.home),
     }
-    return { id, label: LABELS[id], configPath, detected: isDetected(id, configPath, p), connected }
   })
 }
 
+/**
+ * Rewrite our entry in every client that already has one pointing somewhere else (app moved,
+ * reinstalled or updated). Never adds the server to a client the user hasn't connected.
+ */
+export function healMcp(p: McpPaths, l: McpLaunch): McpClientId[] {
+  const stale = (['cursor', 'claude-desktop', 'claude-code', 'codex'] as McpClientId[]).filter((id) => entryState(id, p, l) === 'stale')
+  return connectMcp(stale, p, l)
+    .filter((r) => r.ok)
+    .map((r) => r.id)
+}
+
 /** Add or update our entry in each requested client's config, keeping everything else intact. */
+/** Connect = write the MCP entry, plus install the matching user-level skill where the app supports one. */
 export function connectMcp(ids: McpClientId[], p: McpPaths, l: McpLaunch): McpConnectResult[] {
+  return connectEntries(ids, p, l).map((r) => {
+    if (r.ok) {
+      try {
+        installSkill(r.id, p.home)
+      } catch {
+        /* the connection works without the skill */
+      }
+    }
+    return r
+  })
+}
+
+export function disconnectMcp(ids: McpClientId[], p: McpPaths): McpConnectResult[] {
+  return disconnectEntries(ids, p).map((r) => {
+    if (r.ok) {
+      try {
+        removeSkill(r.id, p.home)
+      } catch {
+        /* ignore */
+      }
+    }
+    return r
+  })
+}
+
+/** Keep the skill text current for clients that are already connected (runs at app start). */
+export function refreshSkills(p: McpPaths, l: McpLaunch): void {
+  for (const id of ['cursor', 'claude-code', 'codex'] as McpClientId[]) {
+    try {
+      if (entryState(id, p, l) !== 'absent') installSkill(id, p.home)
+    } catch {
+      /* best effort */
+    }
+  }
+}
+
+function connectEntries(ids: McpClientId[], p: McpPaths, l: McpLaunch): McpConnectResult[] {
   const entry = buildServerEntry(l)
   return ids.map((id) => {
     const configPath = clientConfigPath(id, p)
@@ -185,7 +306,7 @@ export function connectMcp(ids: McpClientId[], p: McpPaths, l: McpLaunch): McpCo
   })
 }
 
-export function disconnectMcp(ids: McpClientId[], p: McpPaths): McpConnectResult[] {
+function disconnectEntries(ids: McpClientId[], p: McpPaths): McpConnectResult[] {
   return ids.map((id) => {
     const configPath = clientConfigPath(id, p)
     try {

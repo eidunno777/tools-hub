@@ -77,6 +77,11 @@ export interface ImportAnalysis {
   /** Already has a tool.manifest.json. Importing copies it as is. */
   alreadyManaged: boolean
   draft: InferredManifest
+  /** The drop matches this workspace tool, so confirming updates it instead of adding a new one. */
+  updatesToolId?: string
+  updatesToolName?: string
+  /** Files that would change in the matched tool. */
+  changedFiles?: number
 }
 
 export type AnalyzeImportResponse = ApiResult<{ items: ImportAnalysis[] }>
@@ -97,6 +102,37 @@ export interface ImportRequest {
   kindKey?: string
   overrides?: ManifestOverrides
 }
+
+/** Replace files of an existing workspace tool with a dropped folder, zip or file. */
+export interface UpdateToolRequest {
+  path: string
+  toolId: string
+}
+
+export type UpdateToolResponse = ApiResult<{ toolDir: string; manifest: ToolManifest; changed: number }>
+
+/** One file of a tool, for the edit prompt. `text` is present only for text files small enough to inline. */
+export interface EditContextFile {
+  path: string
+  size: number
+  text?: string
+}
+
+export type EditContextResponse = ApiResult<{
+  toolId: string
+  name: string
+  version: string
+  hostLabel: string
+  kindLabel?: string
+  sourceType: 'workspace' | 'folder'
+  sourceLabel: string
+  toolDir: string
+  files: EditContextFile[]
+  /** Installed as a live link, so edits show up in the host without reinstalling. */
+  liveLinked: boolean
+  /** A shared-folder tool: editing first needs an editable copy in the workspace. */
+  needsCopy: boolean
+}>
 
 export interface GenerateRequest {
   path: string
@@ -122,6 +158,22 @@ export interface McpClientStatus {
   detected: boolean
   /** Our entry is present and points at the current app binary. */
   connected: boolean
+  /** Our entry is present but points at an old/different binary; reconnecting fixes it. */
+  stale: boolean
+  /** The config changed during this app session, so the AI app must be restarted to load it. */
+  restartNeeded: boolean
+  /** What the user has to do for the AI app to load the server. */
+  restartHint: string
+  /** Where in the AI app the server is available, when that isn't obvious. */
+  usageNote?: string
+  /** State of the user-level new-hub-tool skill for this app ('custom' = the user edited it, so we leave it alone). */
+  skill: 'installed' | 'missing' | 'custom' | 'unsupported'
+}
+
+export interface McpVerifyResult {
+  ok: boolean
+  toolCount?: number
+  error?: string
 }
 
 export interface McpConnectResult {

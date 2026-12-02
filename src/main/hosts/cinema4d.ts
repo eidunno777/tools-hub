@@ -1,13 +1,7 @@
 import { readdirSync, existsSync } from 'fs'
-import { join, basename } from 'path'
-import { homedir } from 'os'
+import { join } from 'path'
+import { c4dUserDir } from './c4d-paths'
 import type { HostAdapter, HostInstall } from './types'
-
-function maxonPrefsDir(): string {
-  return process.platform === 'win32'
-    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
-    : join(homedir(), 'Library', 'Preferences', 'Maxon')
-}
 
 function scanInstalls(base: string): HostInstall[] {
   if (!existsSync(base)) return []
@@ -25,36 +19,6 @@ function scanInstalls(base: string): HostInstall[] {
   } catch {
     return []
   }
-}
-
-function resolveUserPluginsDir(installPath: string): string {
-  const appName = basename(installPath)
-  const prefsBase = maxonPrefsDir()
-  if (existsSync(prefsBase)) {
-    try {
-      const match = readdirSync(prefsBase, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && e.name.startsWith(appName))
-        .map((e) => join(prefsBase, e.name, 'prefs', 'plugins'))
-        .find((p) => existsSync(p))
-      if (match) return match
-    } catch { /* fall through */ }
-  }
-  return join(installPath, 'plugins')
-}
-
-function resolveUserScriptsDir(installPath: string): string {
-  const appName = basename(installPath)
-  const prefsBase = maxonPrefsDir()
-  if (existsSync(prefsBase)) {
-    try {
-      const match = readdirSync(prefsBase, { withFileTypes: true })
-        .filter((e) => e.isDirectory() && e.name.startsWith(appName))
-        .map((e) => join(prefsBase, e.name, 'library', 'scripts'))
-        .find((p) => existsSync(p))
-      if (match) return match
-    } catch { /* fall through */ }
-  }
-  return join(installPath, 'library', 'scripts')
 }
 
 export const Cinema4DAdapter: HostAdapter = {
@@ -88,9 +52,9 @@ export const Cinema4DAdapter: HostAdapter = {
   resolveTarget(target: string, install: HostInstall): string | null {
     switch (target) {
       case 'plugins':
-        return resolveUserPluginsDir(install.installPath)
+        return c4dUserDir(install.installPath, 'plugins')
       case 'scripts':
-        return resolveUserScriptsDir(install.installPath)
+        return c4dUserDir(install.installPath, 'library', 'scripts')
       default:
         return null
     }

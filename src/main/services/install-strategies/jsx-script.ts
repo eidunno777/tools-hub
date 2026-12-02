@@ -76,15 +76,20 @@ export async function installJsxScript(
 
   if (tool.files && tool.files.length > 0) {
     // Multi-file install (e.g., Missing Assets Scan with FolderPicker.exe)
-    for (const file of tool.files) {
-      const src = resolveSourceFile(
+    const pairs = tool.files.map((file) => ({
+      src: resolveSourceFile(
         existsSync(join(downloadedPath, file.source))
           ? join(downloadedPath, file.source)
           : downloadedPath,
         file.source
-      )
-      const dest = join(installDir, file.destination)
-      await copyWithElevation(src, dest)
+      ),
+      dest: join(installDir, file.destination)
+    }))
+    // Windows: issue copies together so elevated ones share one UAC prompt.
+    if (process.platform === 'win32') {
+      await Promise.all(pairs.map((p) => copyWithElevation(p.src, p.dest)))
+    } else {
+      for (const p of pairs) await copyWithElevation(p.src, p.dest)
     }
   } else {
     // Single file install

@@ -1,13 +1,20 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron'
 import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'fs'
 import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
 import { getLinkedToolIds } from './services/install-ledger'
+import { installLocations } from './services/install-location'
+import { revealFigmaManifest } from './services/install-strategies/figma-plugin'
 import { appVersionsFor, appDisplayName } from '../shared/app-versions'
 import { detectApps } from './services/app-detector'
+import { extractAppIcons } from './services/app-icons'
 import { detectGenericHosts } from './hosts/registry'
+import { deleteHostFile, hostsSnapshot, pathToTemplate, saveHostDef, testHostDef } from './hosts/custom-hosts'
+import { suggestHostFolders } from './hosts/host-discovery'
+import { addKnownApp } from './hosts/known-apps'
+import type { HostsSnapshot, HostSaveResult, HostSuggestion, HostTestResult } from '../shared/host-defs'
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
 import { formatPreview, previewScripts } from './services/script-preview'
@@ -46,6 +53,30 @@ async function ensureDetectedApps(): Promise<DetectedApps> {
   }
   return detectingApps
 }
+let hostsSig = ''
+
+/**
+ * Reload hosts/*.json into the adapter + kind registries. When the set of hosts changed since the
+ * last call, detection is redone and open windows are told (so the New Tool picker etc. update).
+ */
+function syncHosts(notify = true): HostsSnapshot {
+  const snap = hostsSnapshot(loadSettings(), app.getPath('userData'))
+  const sig = JSON.stringify([snap.custom.map((h) => h.def), snap.issues])
+  if (sig !== hostsSig) {
+    const first = hostsSig === ''
+    hostsSig = sig
+    detectedApps = null
+    // AGENTS.md and _examples/ list every kind, so they must learn about the new host.
+    if (!first) prepareWorkspace(loadSettings().workspacePath)
+    if (notify && !first) {
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (!w.isDestroyed()) w.webContents.send('hosts-updated')
+      }
+    }
+  }
+  return snap
+}
+
 let scanInFlight = false
 let lastScanAt = 0
 
@@ -53,9 +84,9 @@ let lastScanAt = 0
  * Workspace tools are live-linked, so a tool that shows up in the workspace while the hub is running
  * (an AI wrote it straight into the folder, a zip was dropped in, ...) is installed automatically.
  * The first scan for a given workspace is only a baseline, so existing tools are never mass-installed.
+ * "Already seen" is persisted (workspace-seen.json), so tools added while the hub was closed install on launch.
  */
-let knownWorkspace: { path: string; ids: Set<string> } | null = null
-let autoInstallHook: ((toolId: string) => Promise<unknown>) | null = null
+let autoInstallHook: ((toolId: string) => Promise<boolean>) | null = null
 
 let workspaceWatcher: FSWatcher | null = null
 let workspaceWatchPath = ''
@@ -85,13 +116,53 @@ export function watchWorkspace(): void {
   }
 }
 
+/**
+ * Workspace tool ids the hub has already dealt with, persisted so a tool written while the hub was
+ * closed (or just before a restart) is still picked up on the next scan instead of being swallowed
+ * by the first-scan baseline. The set only grows, so a flaky scan can't make old tools look new.
+ */
+function seenFile(): string {
+  return join(app.getPath('userData'), 'workspace-seen.json')
+}
+
+function readSeen(): { path: string; ids: string[] } | null {
+  try {
+    const raw = JSON.parse(readFileSync(seenFile(), 'utf-8')) as { path?: string; ids?: string[] }
+    return typeof raw.path === 'string' && Array.isArray(raw.ids) ? { path: raw.path, ids: raw.ids } : null
+  } catch {
+    return null
+  }
+}
+
+function writeSeen(path: string, ids: Iterable<string>): void {
+  try {
+    writeFileSync(seenFile(), JSON.stringify({ path, ids: [...new Set(ids)] }))
+  } catch {
+    /* worst case a tool is retried next launch */
+  }
+}
+
+const MAX_AUTO_INSTALL_TRIES = 3
+const autoInstallTries = new Map<string, number>()
+
+function markWorkspaceToolsSeen(ids: string[]): void {
+  if (!ids.length) return
+  const path = loadSettings().workspacePath ?? ''
+  const seen = readSeen()
+  writeSeen(path, [...(seen && seen.path === path ? seen.ids : []), ...ids])
+}
+
+/** Workspace tools never seen before. The very first scan for a workspace only records a baseline. */
 function newWorkspaceToolIds(tools: ToolManifest[]): string[] {
   const path = loadSettings().workspacePath ?? ''
   const ids = tools.filter((t) => t._sourceType === 'workspace').map((t) => t.id)
-  const prev = knownWorkspace
-  knownWorkspace = { path, ids: new Set(ids) }
-  if (!prev || prev.path !== path) return []
-  return ids.filter((id) => !prev.ids.has(id))
+  const seen = readSeen()
+  if (!seen || seen.path !== path) {
+    writeSeen(path, ids)
+    return []
+  }
+  const known = new Set(seen.ids)
+  return ids.filter((id) => !known.has(id))
 }
 const FOCUS_RESCAN_MIN_MS = 30_000
 let rescanTimer: ReturnType<typeof setInterval> | null = null
@@ -239,6 +310,7 @@ function triggerBackgroundScan(): void {
 }
 
 async function runDriveScan(notify = false): Promise<void> {
+  const hostSnap = syncHosts()
   const settings = loadSettings()
   const activeConfigs = settings.sources.filter((s) => s.enabled)
 
@@ -288,11 +360,12 @@ async function runDriveScan(notify = false): Promise<void> {
     }
     for (const tool of tools) {
       if (tool.category && !catMap.has(tool.category)) {
+        const host = hostSnap.custom.find((h) => h.def.id === tool.category)?.def
         catMap.set(tool.category, {
           id: tool.category as CategoryInfo['id'],
-          name: tool.category.charAt(0).toUpperCase() + tool.category.slice(1),
-          icon: 'box',
-          color: '#888888'
+          name: host?.displayName ?? tool.category.charAt(0).toUpperCase() + tool.category.slice(1),
+          icon: host?.icon ?? 'box',
+          color: host?.color ?? '#888888'
         })
       }
     }
@@ -312,11 +385,23 @@ async function runDriveScan(notify = false): Promise<void> {
     }
     if (notify) notifyRenderer()
 
-    const fresh = newWorkspaceToolIds(tools).filter((id) => !getLinkedToolIds().includes(id))
+    const unseen = newWorkspaceToolIds(tools)
+    const linked = new Set(getLinkedToolIds())
+    markWorkspaceToolsSeen(unseen.filter((id) => linked.has(id)))
+    const fresh = unseen.filter((id) => !linked.has(id))
     if (fresh.length) console.log(`[auto-install] new workspace tools: ${fresh.join(', ')}`)
     if (fresh.length && autoInstallHook) {
       const hook = autoInstallHook
-      void Promise.allSettled(fresh.map((id) => hook(id))).then(() => notifyRenderer())
+      // A tool is only marked seen once it installed (or failed MAX tries), so a failed or
+      // too-early attempt is retried on the next scan instead of being dropped.
+      void Promise.allSettled(
+        fresh.map(async (id) => {
+          const ok = await hook(id)
+          const tries = (autoInstallTries.get(id) ?? 0) + 1
+          autoInstallTries.set(id, tries)
+          if (ok || tries >= MAX_AUTO_INSTALL_TRIES) markWorkspaceToolsSeen([id])
+        })
+      ).then(() => notifyRenderer())
     }
   } catch (err) {
     console.warn('[catalog] Scan failed:', err)
@@ -335,7 +420,60 @@ function prepareWorkspace(path: string | undefined): void {
 }
 
 export function registerIpcHandlers(): void {
+  syncHosts(false)
   prepareWorkspace(loadSettings().workspacePath)
+
+  // ─── Host apps (hosts/*.json) ────────────────────────────────────────────
+  ipcMain.handle('get-hosts', (): HostsSnapshot => syncHosts())
+
+  ipcMain.handle('save-host', (_, def: unknown, dir: string): HostSaveResult => {
+    const res = saveHostDef(def, dir, loadSettings(), app.getPath('userData'))
+    if (res.ok) syncHosts()
+    return res
+  })
+
+  ipcMain.handle('delete-host', (_, file: string): HostSaveResult => {
+    const res = deleteHostFile(file, loadSettings(), app.getPath('userData'))
+    if (res.ok) syncHosts()
+    return res
+  })
+
+  // `appPath` is the install folder the user just picked in the wizard (not saved yet).
+  ipcMain.handle('test-host', async (_, def: unknown, appPath?: string): Promise<{ result?: HostTestResult; errors: string[] }> => {
+    const overrides = { ...(loadSettings().hostOverrides ?? {}) }
+    const id = (def as { id?: unknown } | null)?.id
+    if (appPath && typeof id === 'string') overrides[id] = appPath
+    return testHostDef(def, overrides)
+  })
+
+  ipcMain.handle('add-known-app', (_, appId: string, dir: string): HostSaveResult => {
+    const res = addKnownApp(String(appId), String(dir), loadSettings(), app.getPath('userData'))
+    if (res.ok) syncHosts()
+    return res
+  })
+
+  ipcMain.handle('suggest-host-folders', (_, opts: { name: string; appPath?: string }): HostSuggestion[] => {
+    try {
+      return suggestHostFolders(String(opts?.name ?? ''), opts?.appPath || undefined)
+    } catch {
+      return []
+    }
+  })
+
+  ipcMain.handle(
+    'pick-host-folder',
+    async (event, opts: { title?: string; defaultPath?: string; appPath?: string }): Promise<{ path: string; template: string } | null> => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const res = await dialog.showOpenDialog(win!, {
+        properties: ['openDirectory', 'createDirectory'],
+        title: opts?.title ?? 'Choose a folder',
+        defaultPath: opts?.defaultPath && existsSync(opts.defaultPath) ? opts.defaultPath : undefined,
+      })
+      const path = res.canceled ? null : (res.filePaths[0] ?? null)
+      return path ? { path, template: pathToTemplate(path, opts?.appPath) } : null
+    }
+  )
+
   ipcMain.handle('get-catalog', async () => {
     const t0 = Date.now()
     const c = loadCatalog()
@@ -349,6 +487,8 @@ export function registerIpcHandlers(): void {
     console.log(`[ipc] get-detected-apps: ${Date.now() - t0}ms`)
     return apps
   })
+
+  ipcMain.handle('get-app-icons', async () => extractAppIcons(await ensureDetectedApps()))
 
   ipcMain.handle('check-install-status', async (_, toolId: string) => {
     const t0 = Date.now()
@@ -392,11 +532,39 @@ export function registerIpcHandlers(): void {
     return p
   }
 
+  /** Installs that nobody clicked (auto-install, relink) still need to say when a link fell back to a copy. */
+  const notifyInstallNote = (win: BrowserWindow, toolName: string, note: string): void => {
+    win.webContents.send('install-note', { toolName, note })
+  }
+
   autoInstallHook = async (toolId) => {
     const win = BrowserWindow.getAllWindows()[0]
-    if (!win) return
+    if (!win) return false
     const r = await performInstall(win, toolId)
     console.log(`[auto-install] ${toolId}: ${r.success ? 'ok' : r.error}`)
+    if (r.success && r.note) notifyInstallNote(win, loadCatalog().tools.find((t) => t.id === toolId)?.name ?? toolId, r.note)
+    return r.success
+  }
+
+  /** Reinstall a tool everywhere it is currently installed, so a workspace tool replaces its old copy with a live link. */
+  const relinkIfInstalled = async (toolId: string): Promise<void> => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const cat = loadCatalog()
+    const tool = cat.tools.find((t) => t.id === toolId)
+    if (!win || !tool) return
+    const apps = await ensureDetectedApps()
+    const installed = (s?: string) => s === 'installed' || s === 'update_available'
+    const targets: Array<string | undefined> = tool.requiresAppVersion
+      ? Object.entries(checkPerVersionStatus(tool, apps, cat))
+          .filter(([, s]) => installed(s))
+          .map(([p]) => p)
+      : installed(checkInstallStatus(tool, apps, cat))
+        ? [undefined]
+        : []
+    for (const appPath of targets) {
+      const r = await performInstall(win, toolId, appPath)
+      if (r.success && r.note) notifyInstallNote(win, tool.name, r.note)
+    }
   }
 
   async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
@@ -456,6 +624,47 @@ export function registerIpcHandlers(): void {
     return uninstallTool(tool, appPath)
   })
 
+  ipcMain.handle('open-figma-manifest', (_, toolId: string) => {
+    const tool = loadCatalog().tools.find((t) => t.id === toolId)
+    const loc = tool && installLocations(tool)[0]
+    const manifest = loc && join(loc.path, 'manifest.json')
+    if (!manifest || !existsSync(manifest)) return { ok: false, error: 'Download the plugin first.' }
+    revealFigmaManifest(manifest)
+    return { ok: true }
+  })
+
+  ipcMain.handle('show-tool-context-menu', async (event, toolId: string) => {
+    const tool = loadCatalog().tools.find((t) => t.id === toolId)
+    if (!tool) return
+    const reveal = (p: string): void => {
+      if (statSync(p).isDirectory()) void shell.openPath(p)
+      else shell.showItemInFolder(p)
+    }
+    const locations = installLocations(tool, await ensureDetectedApps())
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (tool._toolDir && (tool._sourceType === 'workspace' || tool._sourceType === 'folder')) {
+      items.push({ label: 'Edit with AI...', click: () => event.sender.send('edit-tool', toolId) }, { type: 'separator' })
+    }
+    items.push(
+      ...(locations.length === 0
+        ? [{ label: 'Open Install Location', enabled: false }]
+        : locations.map((l) => ({
+            label: locations.length > 1 && l.label ? `Open Install Location (${l.label})` : 'Open Install Location',
+            click: () => reveal(l.path),
+          }))
+      )
+    )
+    const figmaManifest = tool.toolType === 'figma_plugin' && locations[0] ? join(locations[0].path, 'manifest.json') : ''
+    if (figmaManifest && existsSync(figmaManifest)) {
+      items.push({ label: 'Copy Manifest Path', click: () => clipboard.writeText(figmaManifest) })
+    }
+    if (tool._toolDir) {
+      const dir = tool._toolDir
+      items.push({ type: 'separator' }, { label: 'Open Tool Source Folder', click: () => void shell.openPath(dir) })
+    }
+    Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
+  })
+
   ipcMain.handle('open-url', async (_, url: string) => {
     if (!isSafeUrl(url)) {
       console.warn('[ipc] open-url rejected non-https URL:', url)
@@ -467,6 +676,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('refresh-catalog', async () => {
     catalog = null
     detectedApps = null
+    syncHosts()
     loadCatalog() // re-populate from cache so the UI isn't blank
     // Run one fresh scan and notify the renderer when done
     scanInFlight = true
@@ -490,6 +700,7 @@ export function registerIpcHandlers(): void {
       JSON.stringify({ ...s, authorName: undefined, defaultPublishTarget: undefined })
     const affectsCatalog = strip(loadSettings()) !== strip(settings)
     saveSettings(settings)
+    syncHosts()
     prepareWorkspace(settings.workspacePath)
     watchWorkspace()
     if (affectsCatalog) {
@@ -541,6 +752,7 @@ export function registerIpcHandlers(): void {
       if (!win) return { success: false, error: 'Tools Hub has no open window. Ask the user to open it.' }
       return performInstall(win, toolId, appPath)
     },
+    relinkIfInstalled,
     rescan: async () => {
       // Wait out any scan already running so the fresh result isn't clobbered.
       scanInFlight = true

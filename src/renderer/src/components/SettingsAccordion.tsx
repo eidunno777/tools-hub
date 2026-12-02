@@ -23,13 +23,16 @@ export function SettingsAccordion({ title, icon, open, onToggle, badge, tone = '
         className="w-full flex items-center gap-2 text-left group"
       >
         {icon}
-        <h3 className={`flex-1 text-xs font-semibold uppercase tracking-wider transition-colors ${titleColor}`}>
+        <h3 className={`flex-1 text-[13px] font-semibold transition-colors ${titleColor}`}>
           {title}
         </h3>
         {badge}
         <ChevronDown size={13} className={`text-white/40 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && <div className="mt-3">{children}</div>}
+      {open && (
+        // Guide line under the icon nests the content beneath its accordion title
+        <div className="mt-3 ml-[6px] pl-4 border-l border-white/[0.08]">{children}</div>
+      )}
     </section>
   )
 }

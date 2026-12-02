@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { callTool, handleRpc, MCP_TOOLS, type BridgeClient, type McpDeps } from '../main/services/mcp-core'
@@ -11,9 +11,11 @@ import {
   connectMcp,
   disconnectMcp,
   getMcpStatus,
+  healMcp,
   type McpLaunch,
   type McpPaths,
 } from '../main/services/mcp-config'
+import { verifyMcpServer } from '../main/services/mcp-verify'
 
 let root: string
 let userData: string
@@ -54,7 +56,7 @@ describe('JSON-RPC', () => {
     const res = await handleRpc(deps(), { id: 2, method: 'tools/list' })
     const names = ((res?.result as any).tools as Array<{ name: string }>).map((t) => t.name)
     expect(names).toEqual(MCP_TOOLS.map((t) => t.name))
-    expect(names).toEqual(expect.arrayContaining(['get_spec', 'list_hosts', 'list_tools', 'create_tool', 'validate_tool', 'dev_install', 'publish_tool']))
+    expect(names).toEqual(expect.arrayContaining(['get_spec', 'list_hosts', 'list_tools', 'create_tool', 'get_tool', 'update_tool', 'validate_tool', 'dev_install', 'publish_tool']))
   })
 
   it('returns null for notifications and an error for unknown methods', async () => {
@@ -71,9 +73,75 @@ describe('tools', () => {
   })
 
   it('list_hosts includes kinds per host', async () => {
-    const hosts = parse(await callTool(deps(), 'list_hosts', {}))
+    const { hosts, issues } = parse(await callTool(deps(), 'list_hosts', {}))
     expect(hosts.length).toBeGreaterThan(3)
     expect(hosts.every((h: any) => Array.isArray(h.kinds) && h.kinds.length > 0)).toBe(true)
+    expect(issues).toEqual([])
+  })
+
+  describe('custom hosts', () => {
+    const editor = {
+      id: 'my-editor',
+      displayName: 'My Editor',
+      targets: {
+        plugins: { type: 'folder', path: { windows: join('C:', 'nope', 'plugins'), mac: '/nope/plugins' } },
+        snippets: { type: 'file', extension: '.json', path: '{home}/.my-editor/snippets' },
+      },
+    }
+
+    it('create_host writes hosts/<id>.json, exposes new kinds and resolves targets', async () => {
+      const res = await callTool(deps(), 'create_host', { host: editor })
+      expect(res.isError).toBeUndefined()
+      const out = parse(res)
+      expect(out.kinds).toEqual(['my-editor-plugins', 'my-editor-snippets'])
+      expect(existsSync(join(workspace, 'hosts', 'my-editor.json'))).toBe(true)
+      expect(out.resolved.targets.map((t: any) => t.target)).toEqual(['plugins', 'snippets'])
+
+      const { hosts } = parse(await callTool(deps(), 'list_hosts', {}))
+      const h = hosts.find((x: any) => x.id === 'my-editor')
+      expect(h.custom).toBe(true)
+      expect(h.kinds.map((k: any) => k.key)).toContain('my-editor-snippets')
+    })
+
+    it('a custom kind can be used with create_tool', async () => {
+      await callTool(deps(), 'create_host', { host: editor })
+      const res = await callTool(deps(), 'create_tool', { kindKey: 'my-editor-snippets', name: 'Snip' })
+      expect(res.isError).toBeUndefined()
+      const m = JSON.parse(readFileSync(join(parse(res).toolDir, 'tool.manifest.json'), 'utf-8'))
+      expect(m.toolType).toBe('host_tool')
+      expect(m.host).toBe('my-editor')
+      expect(m.target).toBe('snippets')
+    })
+
+    it('create_host rejects bad definitions and built-in ids', async () => {
+      expect((await callTool(deps(), 'create_host', { host: { ...editor, id: 'photoshop' } })).isError).toBe(true)
+      expect((await callTool(deps(), 'create_host', { host: { id: 'x' } })).isError).toBe(true)
+      expect((await callTool(deps(), 'create_host', {})).isError).toBe(true)
+      expect(existsSync(join(workspace, 'hosts'))).toBe(false)
+    })
+
+    it('create_host with scope personal saves outside the workspace', async () => {
+      const res = parse(await callTool(deps(), 'create_host', { host: editor, scope: 'personal' }))
+      expect(res.file).toBe(join(userData, 'hosts', 'my-editor.json'))
+    })
+
+    it('validate_host checks a draft, a saved host, and reports broken files', async () => {
+      const draft = parse(await callTool(deps(), 'validate_host', { host: { ...editor, id: 'Bad Id' } }))
+      expect(draft.valid).toBe(false)
+      expect(draft.errors.length).toBeGreaterThan(0)
+
+      const ok = parse(await callTool(deps(), 'validate_host', { host: editor }))
+      expect(ok.valid).toBe(true)
+
+      await callTool(deps(), 'create_host', { host: editor })
+      expect(parse(await callTool(deps(), 'validate_host', { hostId: 'my-editor' })).valid).toBe(true)
+      expect((await callTool(deps(), 'validate_host', { hostId: 'ghost' })).isError).toBe(true)
+
+      writeFileSync(join(workspace, 'hosts', 'broken.json'), '{ nope')
+      const all = parse(await callTool(deps(), 'validate_host', {}))
+      expect(all.hosts.map((h: any) => h.hostId)).toEqual(['my-editor'])
+      expect(all.issues.length).toBe(1)
+    })
   })
 
   it('create_tool writes a valid tool into the workspace and signals a rescan', async () => {
@@ -130,6 +198,54 @@ describe('tools', () => {
     const fixed = parse(await callTool(deps(), 'validate_tool', { toolId: created.toolId, fix: true }))
     expect(fixed.valid).toBe(true)
     expect(fixed.applied.length).toBeGreaterThan(0)
+  })
+
+  it('get_tool returns the manifest and file contents', async () => {
+    const created = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Readable' }))
+    const got = parse(await callTool(deps(), 'get_tool', { toolId: created.toolId }))
+    expect(got.manifest.id).toBe(created.toolId)
+    expect(got.files.map((f: any) => f.path)).toEqual(expect.arrayContaining(['tool.manifest.json', 'readable.jsx']))
+    expect(got.files.find((f: any) => f.path === 'readable.jsx').content).toEqual(expect.any(String))
+    expect((await callTool(deps(), 'get_tool', { toolId: 'ghost' })).isError).toBe(true)
+  })
+
+  it('update_tool writes files in place, keeps id and version, validates and signals a rescan', async () => {
+    const created = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Changeable' }))
+    const before = JSON.parse(readFileSync(join(created.toolDir, 'tool.manifest.json'), 'utf-8'))
+    rmSync(join(userData, RESCAN_SIGNAL_FILE), { force: true })
+
+    const res = parse(
+      await callTool(deps(), 'update_tool', {
+        toolId: created.toolId,
+        files: [{ path: 'changeable.jsx', content: '// v2\n' }, { path: 'lib/util.jsx', content: '// util\n' }],
+        manifest: { description: 'Now better', id: 'hijack', version: '9.9.9' },
+      })
+    )
+    expect(res.valid).toBe(true)
+    expect(res.version).toBe(before.version)
+    expect(readFileSync(join(created.toolDir, 'changeable.jsx'), 'utf-8')).toBe('// v2\n')
+    expect(readFileSync(join(created.toolDir, 'lib', 'util.jsx'), 'utf-8')).toBe('// util\n')
+    const after = JSON.parse(readFileSync(join(created.toolDir, 'tool.manifest.json'), 'utf-8'))
+    expect(after.id).toBe(before.id)
+    expect(after.version).toBe(before.version)
+    expect(after.description).toBe('Now better')
+    expect(existsSync(join(userData, RESCAN_SIGNAL_FILE))).toBe(true)
+  })
+
+  it('update_tool rejects bad input and paths outside the tool, leaving files untouched', async () => {
+    const created = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Guarded' }))
+    const file = join(created.toolDir, 'guarded.jsx')
+    const original = readFileSync(file, 'utf-8')
+
+    expect((await callTool(deps(), 'update_tool', { toolId: created.toolId })).isError).toBe(true)
+    expect((await callTool(deps(), 'update_tool', { toolId: 'ghost', files: [] })).isError).toBe(true)
+    expect((await callTool(deps(), 'update_tool', { toolId: created.toolId, files: [{ path: 'tool.manifest.json', content: '{}' }] })).isError).toBe(true)
+    const escape = await callTool(deps(), 'update_tool', {
+      toolId: created.toolId,
+      files: [{ path: 'guarded.jsx', content: 'changed' }, { path: '../evil.txt', content: 'x' }],
+    })
+    expect(existsSync(join(workspace, 'evil.txt'))).toBe(false)
+    expect(escape.isError ? readFileSync(file, 'utf-8') : parse(escape).skippedPaths).toEqual(escape.isError ? original : ['../evil.txt'])
   })
 
   it('validate_tool errors for an unknown tool', async () => {
@@ -291,6 +407,52 @@ describe('client config writer', () => {
     expect(readFileSync(cfgPath, 'utf-8')).toBe(original)
   })
 
+  it('finds the live Claude Desktop config on Windows across install layouts', () => {
+    const local = join(home, 'Local')
+    const cfg = (...dir: string[]): string => join(...dir, 'claude_desktop_config.json')
+    const win: McpPaths = { home, platform: 'win32', appData: join(home, 'Roam'), localAppData: local }
+    expect(clientConfigPath('claude-desktop', win)).toBe(cfg(home, 'Roam', 'Claude'))
+
+    // Current Store builds keep everything under Claude-Data; an existing config wins over stale ones.
+    const roaming = cfg(home, 'Roam', 'Claude')
+    mkdirSync(join(home, 'Roam', 'Claude'), { recursive: true })
+    writeFileSync(roaming, '{}')
+    const data = join(local, 'Claude-Data', 'claude_abc123')
+    mkdirSync(data, { recursive: true })
+    writeFileSync(cfg(data), '{}')
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(roaming, old, old)
+    expect(clientConfigPath('claude-desktop', win)).toBe(cfg(data))
+
+    expect(connectMcp(['claude-desktop'], win, launch())[0].ok).toBe(true)
+    expect(JSON.parse(readFileSync(cfg(data), 'utf-8')).mcpServers['tools-hub'].command).toBe('/Apps/Tools Hub')
+    expect(getMcpStatus(win, launch()).find((c) => c.id === 'claude-desktop')).toMatchObject({ detected: true, connected: true })
+  })
+
+  it('flags a moved install as stale and heals only clients that already have an entry', () => {
+    connectMcp(['cursor', 'codex'], paths, launch())
+    const moved: McpLaunch = { ...launch(), execPath: '/New/Tools Hub', serverScript: '/New/mcp-server.js' }
+
+    const before = getMcpStatus(paths, moved)
+    expect(before.find((c) => c.id === 'cursor')).toMatchObject({ connected: false, stale: true })
+    expect(before.find((c) => c.id === 'codex')).toMatchObject({ connected: false, stale: true })
+    expect(before.find((c) => c.id === 'claude-code')).toMatchObject({ connected: false, stale: false })
+
+    expect(healMcp(paths, moved).sort()).toEqual(['codex', 'cursor'])
+    const after = getMcpStatus(paths, moved)
+    expect(after.filter((c) => c.connected).map((c) => c.id).sort()).toEqual(['codex', 'cursor'])
+    expect(existsSync(clientConfigPath('claude-code', paths))).toBe(false)
+    expect(healMcp(paths, moved)).toEqual([])
+  })
+
+  it('reports restartNeeded only for clients with an entry that are pending a restart', () => {
+    connectMcp(['cursor'], paths, launch())
+    const s = getMcpStatus(paths, launch(), new Set(['cursor', 'codex']))
+    expect(s.find((c) => c.id === 'cursor')?.restartNeeded).toBe(true)
+    expect(s.find((c) => c.id === 'codex')?.restartNeeded).toBe(false)
+    expect(s.every((c) => c.restartHint.length > 0)).toBe(true)
+  })
+
   it('escapes Windows paths in Codex TOML and keeps CRLF files CRLF', () => {
     const cfgPath = clientConfigPath('codex', paths)
     mkdirSync(join(home, '.codex'), { recursive: true })
@@ -299,5 +461,65 @@ describe('client config writer', () => {
     const text = readFileSync(cfgPath, 'utf-8')
     expect(text).toContain('command = "C:\\\\Apps\\\\Tools Hub.exe"')
     expect(text.replace(/\r\n/g, '')).not.toContain('\n')
+  })
+})
+
+describe('verifyMcpServer', () => {
+  it('handshakes with a working server and reports its tool count', async () => {
+    const script = join(root, 'fake-server.js')
+    writeFileSync(
+      script,
+      `process.stdin.on('data', (d) => { for (const l of String(d).split('\\n').filter(Boolean)) { const m = JSON.parse(l);
+        if (m.id === 1) console.log(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }));
+        if (m.id === 2) console.log(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools: [{}, {}, {}] } })) } })`
+    )
+    const res = await verifyMcpServer({ command: process.execPath, args: [script], env: {} })
+    expect(res).toEqual({ ok: true, toolCount: 3 })
+  })
+
+  it('fails clearly when the command is missing or exits', async () => {
+    const missing = await verifyMcpServer({ command: join(root, 'nope.exe'), args: [], env: {} })
+    expect(missing.ok).toBe(false)
+    const exits = join(root, 'exit.js')
+    writeFileSync(exits, 'process.exit(3)')
+    const res = await verifyMcpServer({ command: process.execPath, args: [exits], env: {} })
+    expect(res.ok).toBe(false)
+    expect(res.error).toContain('code 3')
+  })
+})
+
+describe('skill install on connect', () => {
+  let home: string
+  const paths = (): McpPaths => ({ home, platform: 'darwin' })
+  const launch = (): McpLaunch => ({ execPath: '/Apps/Tools Hub', serverScript: '/Apps/out/main/mcp-server.js', userDataDir: userData })
+  const skill = (...dir: string[]): string => join(home, ...dir, 'new-hub-tool', 'SKILL.md')
+
+  beforeEach(() => {
+    home = join(root, 'home')
+    mkdirSync(home, { recursive: true })
+  })
+
+  it('installs the user-level skill with the connection and removes it on disconnect', () => {
+    connectMcp(['cursor', 'claude-code', 'codex', 'claude-desktop'], paths(), launch())
+    for (const dir of [['.cursor', 'skills'], ['.claude', 'skills'], ['.codex', 'skills']]) {
+      expect(readFileSync(skill(...dir), 'utf-8').startsWith('---\nname: new-hub-tool')).toBe(true)
+    }
+    const status = getMcpStatus(paths(), launch())
+    expect(status.find((c) => c.id === 'cursor')?.skill).toBe('installed')
+    expect(status.find((c) => c.id === 'claude-desktop')?.skill).toBe('unsupported')
+
+    disconnectMcp(['cursor', 'claude-code', 'codex'], paths())
+    expect(existsSync(skill('.cursor', 'skills'))).toBe(false)
+    expect(existsSync(join(home, '.cursor', 'skills', 'new-hub-tool'))).toBe(false)
+  })
+
+  it('never overwrites or deletes a skill the user took over', () => {
+    mkdirSync(join(home, '.cursor', 'skills', 'new-hub-tool'), { recursive: true })
+    writeFileSync(skill('.cursor', 'skills'), '---\nname: new-hub-tool\n---\nmine\n')
+    connectMcp(['cursor'], paths(), launch())
+    expect(readFileSync(skill('.cursor', 'skills'), 'utf-8')).toContain('mine')
+    expect(getMcpStatus(paths(), launch()).find((c) => c.id === 'cursor')?.skill).toBe('custom')
+    disconnectMcp(['cursor'], paths())
+    expect(readFileSync(skill('.cursor', 'skills'), 'utf-8')).toContain('mine')
   })
 })

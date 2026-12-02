@@ -25,7 +25,7 @@ function assetStoreDir(): string {
 /**
  * Targets:
  *   asset-store — user-level, no version needed (for .unitypackage files)
- *   packages / assets — project-level. Set Settings > Host App Overrides >
+ *   packages / assets — project-level. Set Settings > Host Apps >
  *   Unity to a project folder (one containing ProjectSettings/).
  */
 export const UnityAdapter: HostAdapter = {

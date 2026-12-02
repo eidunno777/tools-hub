@@ -6,20 +6,30 @@ import { NeedsSetupSection } from './components/NeedsSetupSection'
 import { useUnmanaged } from './hooks/useUnmanaged'
 import { AppHeader } from './components/AppHeader'
 import { CategorySection } from './components/CategorySection'
+import { ToolCard } from './components/ToolCard'
+import { Sidebar } from './components/Sidebar'
+import { AppIcon, appColor, sortCategories } from './lib/app-icons'
 import { UpdateBanner } from './components/UpdateBanner'
 import { SettingsPanel } from './components/SettingsPanel'
 import { OnboardingModal } from './components/OnboardingModal'
 import { NewToolModal } from './components/NewToolModal'
+import { EditToolModal } from './components/EditToolModal'
 import { CopyAiPromptButton } from './components/CopyAiPromptButton'
 import { useTools } from './hooks/useTools'
+import { useHosts } from './hooks/useHosts'
+import { initHostSetup } from './hooks/useHostSetup'
 import { AuthoringContext } from './hooks/authoring-context'
 import type { HubSettings } from '../../shared/settings-types'
 
 export default function App() {
   const { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool } = useTools()
+  useHosts() // loads custom host kinds into the renderer's kind table
+  useEffect(() => initHostSetup(), [])
   const [appVersion, setAppVersion] = useState<string>('')
   const [showSettings, setShowSettings] = useState(false)
   const [showNewTool, setShowNewTool] = useState(false)
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [editingToolId, setEditingToolId] = useState<string | null>(null)
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(true)
   const { items: unmanaged, reload: reloadUnmanaged } = useUnmanaged()
@@ -98,6 +108,9 @@ export default function App() {
     window.api.getAppVersion().then(setAppVersion).catch(() => {})
   }, [])
 
+  // Right-click > "Edit with AI..." on a card.
+  useEffect(() => window.api.onEditTool(setEditingToolId), [])
+
   // Load settings to decide whether to show onboarding
   useEffect(() => {
     window.api.getSettings().then((s) => {
@@ -127,25 +140,36 @@ export default function App() {
     )
   }
 
-  const categories = catalog?.categories || []
+  const categories = sortCategories(catalog?.categories || [])
 
   const canPublish = !!settings?.sources.some((s) => s.type === 'folder' && s.enabled)
 
+  const selectedInfo = selectedCategory ? categories.find((c) => c.id === selectedCategory) : undefined
+  const selectedTools = selectedInfo
+    ? toolStates.filter((t) => t.tool.category === selectedInfo.id)
+    : []
+
+  const editing = editingToolId ? toolStates.find((t) => t.tool.id === editingToolId) : undefined
+
   return (
-    <AuthoringContext.Provider value={{ canPublish, refreshSources: handleSourcesChanged }}>
+    <AuthoringContext.Provider value={{ canPublish, refreshSources: handleSourcesChanged, editTool: setEditingToolId }}>
     <div className="h-screen flex flex-col text-white" style={{ background: '#000000' }}>
       {showOnboarding && (
         <OnboardingModal onComplete={handleOnboardingComplete} />
       )}
 
-      {showSettings && (
-        <SettingsPanel
-          onClose={() => setShowSettings(false)}
-          onSourcesChanged={handleSourcesChanged}
+      {showNewTool && <NewToolModal onClose={() => setShowNewTool(false)} />}
+
+      {editing && (
+        <EditToolModal
+          toolId={editing.tool.id}
+          toolName={editing.tool.name}
+          linked={!!editing.linked}
+          canPublish={canPublish}
+          onReinstall={() => installTool(editing.tool.id)}
+          onClose={() => setEditingToolId(null)}
         />
       )}
-
-      {showNewTool && <NewToolModal onClose={() => setShowNewTool(false)} />}
 
       {confirm && (
         <ImportConfirmModal
@@ -172,14 +196,78 @@ export default function App() {
       <UpdateBanner />
       <AppHeader
         onRefresh={refresh}
-        onOpenSettings={() => setShowSettings(true)}
         onNewTool={() => setShowNewTool(true)}
         onAddExisting={pickAndAdd}
         needsSetupCount={unmanaged.length}
-        onShowNeedsSetup={() => needsSetupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        onShowNeedsSetup={() => {
+          setSelectedCategory(null)
+          requestAnimationFrame(() =>
+            needsSetupRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          )
+        }}
       />
 
+      <div className="flex flex-1 min-h-0">
+      <Sidebar
+        categories={categories}
+        toolStates={toolStates}
+        selected={selectedCategory}
+        onSelect={setSelectedCategory}
+        settingsOpen={showSettings}
+        onToggleSettings={() => setShowSettings((v) => !v)}
+        settingsPanel={
+          showSettings && (
+            <SettingsPanel
+              onClose={() => setShowSettings(false)}
+              onSourcesChanged={handleSourcesChanged}
+            />
+          )
+        }
+      />
+      <div className="flex-1 min-w-0 flex flex-col">
       <div className="flex-1 overflow-y-auto px-4 pb-6">
+        {selectedCategory ? (
+          <div className="mt-4">
+            <div className="flex items-center gap-3 py-2 px-1">
+              {selectedInfo && <AppIcon category={selectedInfo} size={36} />}
+              <div className="min-w-0">
+                <h2
+                  className="text-sm font-semibold"                >
+                  {selectedInfo?.name ?? selectedCategory}
+                </h2>
+                <p className="text-[11px] text-white/40">
+                  {selectedTools.length} tool{selectedTools.length === 1 ? '' : 's'}
+                </p>
+              </div>
+            </div>
+            {selectedTools.length > 0 ? (
+              <div className="space-y-2 ml-1 mt-2">
+                {selectedTools.map((toolState) => (
+                  <ToolCard
+                    key={toolState.tool.id}
+                    toolState={toolState}
+                    detectedApps={detectedApps}
+                    categoryColor={selectedInfo ? appColor(selectedInfo) : '#888888'}
+                    appVersion={appVersion}
+                    onInstall={installTool}
+                    onUninstall={uninstallTool}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-20 text-white/30">
+                <p className="text-sm">No tools for {selectedInfo?.name ?? selectedCategory}</p>
+                <button
+                  onClick={() => setSelectedCategory(null)}
+                  className="mt-3 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+                >
+                  Back to all tools →
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+        <>
         <div ref={needsSetupRef}>
           <NeedsSetupSection
             items={unmanaged}
@@ -222,6 +310,8 @@ export default function App() {
             </div>
           </div>
         )}
+        </>
+        )}
       </div>
 
       {appVersion && (
@@ -229,6 +319,8 @@ export default function App() {
           v{appVersion}
         </div>
       )}
+      </div>
+      </div>
       <Toaster position="bottom-right" theme="dark" />
     </div>
     </AuthoringContext.Provider>

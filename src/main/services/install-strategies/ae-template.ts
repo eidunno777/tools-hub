@@ -69,11 +69,16 @@ export async function installAeTemplate(
   mkdirSync(installDir, { recursive: true })
 
   if (tool.files && tool.files.length > 0) {
-    for (const file of tool.files) {
-      const src = resolveSourceFile(join(downloadedPath, file.source), file.source)
+    const pairs = tool.files.map((file) => {
       const dest = join(installDir, file.destination)
       mkdirSync(dirname(dest), { recursive: true })
-      await copyWithElevation(src, dest)
+      return { src: resolveSourceFile(join(downloadedPath, file.source), file.source), dest }
+    })
+    // Windows: issue copies together so elevated ones share one UAC prompt.
+    if (process.platform === 'win32') {
+      await Promise.all(pairs.map((p) => copyWithElevation(p.src, p.dest)))
+    } else {
+      for (const p of pairs) await copyWithElevation(p.src, p.dest)
     }
   } else {
     const fileName = tool.fileName || basename(downloadedPath)

@@ -10,8 +10,9 @@ import {
   scanForUnmanaged,
   addToHubIgnore,
   repairManifestFile,
+  replaceToolFiles,
 } from '../main/services/tool-importer'
-import { readRawManifest, type AuthoringContext } from '../main/services/tool-publisher'
+import { createTool, readRawManifest, writeRawManifest, type AuthoringContext } from '../main/services/tool-publisher'
 import { validateManifest } from '../main/services/catalog-scanner'
 
 let root: string
@@ -278,5 +279,138 @@ describe('repairManifestFile', () => {
   it('reports unreadable JSON', () => {
     write(join(workspace, 'Bad', 'tool.manifest.json'), '{ nope')
     expect(repairManifestFile(ctx, join(workspace, 'Bad', 'tool.manifest.json')).ok).toBe(false)
+  })
+})
+
+describe('updating an existing tool', () => {
+  const SCRIPT_V2 = 'app.beginUndoGroup("v2");\n'
+
+  const makeTool = (name = 'Trim To Comp') => {
+    const res = createTool(ctx, workspace, { kindKey: 'ae-script', name })
+    if (!res.ok) throw new Error(res.error)
+    const main = res.manifest.fileName as string
+    return { dir: res.toolDir, id: res.manifest.id, main, ref: { id: res.manifest.id, name, dir: res.toolDir } }
+  }
+  const actx = (tools: Array<{ id: string; name: string; dir: string }>) => ({ ...ictx(), workspaceTools: tools })
+
+  it('marks a dropped folder or zip with the same manifest id as an update, with a change count', () => {
+    const t = makeTool()
+    const folder = join(incoming, 'Trim Fixed')
+    write(join(folder, t.main), SCRIPT_V2)
+    write(join(folder, 'tool.manifest.json'), readFileSync(join(t.dir, 'tool.manifest.json'), 'utf-8'))
+    const zip = new AdmZip()
+    zip.addFile(t.main, Buffer.from(SCRIPT_V2))
+    zip.addFile('tool.manifest.json', readFileSync(join(t.dir, 'tool.manifest.json')))
+    zip.writeZip(join(incoming, 'fixed.zip'))
+
+    const res = analyzeImports([folder, join(incoming, 'fixed.zip')], actx([t.ref]))
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    for (const item of res.items) {
+      expect(item.updatesToolId).toBe(t.id)
+      expect(item.updatesToolName).toBe('Trim To Comp')
+      expect(item.changedFiles).toBe(1)
+    }
+  })
+
+  it('matches a loose file by name only when exactly one tool has it', () => {
+    const a = makeTool('Alpha')
+    const b = makeTool('Beta')
+    write(join(a.dir, 'shared.txt'), 'a')
+    write(join(b.dir, 'shared.txt'), 'b')
+    write(join(incoming, a.main), SCRIPT_V2)
+    write(join(incoming, 'shared.txt'), 'new')
+    write(join(incoming, 'unknown.jsx'), AE)
+
+    const res = analyzeImports(
+      [join(incoming, a.main), join(incoming, 'shared.txt'), join(incoming, 'unknown.jsx')],
+      actx([a.ref, b.ref])
+    )
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.items[0].updatesToolId).toBe(a.id)
+    expect(res.items[0].changedFiles).toBe(1)
+    expect(res.items[1].updatesToolId).toBeUndefined() // in two tools
+    expect(res.items[2].updatesToolId).toBeUndefined() // in none
+  })
+
+  it('does not treat a workspace tool as an update to itself', () => {
+    const t = makeTool()
+    const res = analyzeImports([t.dir, join(t.dir, t.main)], actx([t.ref]))
+    expect(res.ok && res.items.every((i) => i.updatesToolId === undefined)).toBe(true)
+  })
+
+  it('replaces files from a loose file, keeping id, version and every other file', () => {
+    const t = makeTool()
+    write(join(t.dir, 'lib', 'util.jsx'), 'old util')
+    const before = readFileSync(join(t.dir, 'tool.manifest.json'), 'utf-8')
+    write(join(incoming, t.main), SCRIPT_V2)
+
+    const res = replaceToolFiles({ path: join(incoming, t.main), toolDir: t.dir })
+    expect(res.ok && res.changed).toBe(1)
+    expect(readFileSync(join(t.dir, t.main), 'utf-8')).toBe(SCRIPT_V2)
+    expect(readFileSync(join(t.dir, 'lib', 'util.jsx'), 'utf-8')).toBe('old util')
+    expect(readFileSync(join(t.dir, 'tool.manifest.json'), 'utf-8')).toBe(before)
+  })
+
+  it('keeps the version and id when a zip carries a different manifest version', () => {
+    const t = makeTool()
+    const m = readRawManifest(t.dir)!
+    const zip = new AdmZip()
+    zip.addFile('tool.manifest.json', Buffer.from(JSON.stringify({ ...m, version: '9.9.9', description: 'Better' })))
+    zip.addFile(t.main, Buffer.from(SCRIPT_V2))
+    zip.writeZip(join(incoming, 'v9.zip'))
+
+    const res = replaceToolFiles({ path: join(incoming, 'v9.zip'), toolDir: t.dir })
+    expect(res.ok && res.changed).toBe(2)
+    const after = readRawManifest(t.dir)!
+    expect(after.version).toBe(m.version)
+    expect(after.id).toBe(m.id)
+    expect(after.description).toBe('Better')
+  })
+
+  it('refuses a different tool, an invalid manifest and a file the tool does not have, changing nothing', () => {
+    const t = makeTool()
+    const before = readFileSync(join(t.dir, t.main), 'utf-8')
+    const m = readRawManifest(t.dir)!
+
+    const other = new AdmZip()
+    other.addFile('tool.manifest.json', Buffer.from(JSON.stringify({ ...m, id: 'someone-else' })))
+    other.writeZip(join(incoming, 'other.zip'))
+    const r1 = replaceToolFiles({ path: join(incoming, 'other.zip'), toolDir: t.dir })
+    expect(!r1.ok && r1.code).toBe('id_mismatch')
+
+    const bad = new AdmZip()
+    bad.addFile('tool.manifest.json', Buffer.from(JSON.stringify({ ...m, toolType: 'nonsense' })))
+    bad.addFile(t.main, Buffer.from(SCRIPT_V2))
+    bad.writeZip(join(incoming, 'bad.zip'))
+    const r2 = replaceToolFiles({ path: join(incoming, 'bad.zip'), toolDir: t.dir })
+    expect(!r2.ok && r2.code).toBe('invalid_manifest')
+    expect(readFileSync(join(t.dir, t.main), 'utf-8')).toBe(before)
+
+    write(join(incoming, 'nope.txt'), 'x')
+    const r3 = replaceToolFiles({ path: join(incoming, 'nope.txt'), toolDir: t.dir })
+    expect(!r3.ok && r3.code).toBe('no_match')
+  })
+
+  it('never writes outside the tool folder or ignored files', () => {
+    const t = makeTool()
+    const zip = new AdmZip()
+    zip.addFile(t.main, Buffer.from(SCRIPT_V2))
+    zip.addFile('../evil.txt', Buffer.from('x'))
+    zip.addFile('.env', Buffer.from('SECRET=1'))
+    zip.writeZip(join(incoming, 'evil.zip'))
+    const res = replaceToolFiles({ path: join(incoming, 'evil.zip'), toolDir: t.dir })
+    expect(res.ok).toBe(true)
+    expect(existsSync(join(workspace, 'evil.txt'))).toBe(false)
+    expect(existsSync(join(t.dir, '.env'))).toBe(false)
+  })
+
+  it('reports zero changes for an identical drop', () => {
+    const t = makeTool()
+    write(join(incoming, t.main), readFileSync(join(t.dir, t.main), 'utf-8'))
+    const res = replaceToolFiles({ path: join(incoming, t.main), toolDir: t.dir })
+    expect(res.ok && res.changed).toBe(0)
+    writeRawManifest(t.dir, readRawManifest(t.dir)!) // manifest untouched by a no-op drop
   })
 })

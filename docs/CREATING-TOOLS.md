@@ -2,9 +2,14 @@
 
 A tool = a folder containing a `tool.manifest.json` plus the files to install. Put it inside any source folder the hub watches; it appears on the next scan (≤5 min, or hit refresh). No rebuild needed.
 
-## 0. Easiest: use the skill
+## 0. Easiest: let an AI build it
 
-Open this repo in Cursor and ask: *"Use new-hub-tool: <what the tool does, for which app>."* It builds the tool and manifest in your source folder (skill: `.cursor/skills/new-hub-tool`). The steps below are the manual route.
+Two ways in, both producing the same tool folder in your Workspace (see [FOR-ARTISTS.md](FOR-ARTISTS.md) for the full walkthrough):
+
+- **New tool:** click **+ → New tool**, then **Copy prompt** and paste it into any AI. Drop a chatbot's zip back onto the window.
+- **Connected agent:** **Settings → AI Agents → Connect**. This sets up MCP and installs the `new-hub-tool` skill, so you can ask *"Make an After Effects script that…"* in any project and the agent creates, validates and installs it.
+
+The steps below are the manual route.
 
 ## 1. Scaffold
 
@@ -12,7 +17,7 @@ Open this repo in Cursor and ask: *"Use new-hub-tool: <what the tool does, for w
 node scripts/create-hub-tool.mjs "<source-folder>/My Tool"
 ```
 
-Answer the prompts (type, name, id, version, category, detection). Or use the `ewl-new-tool` Cursor skill to also create a GitHub repo + Drive sync hook.
+Answer the prompts (type, name, id, version, category, detection).
 
 ## 2. Layout
 
@@ -63,6 +68,10 @@ The scanner looks at most 2 levels below the source root.
 Full field reference: [MANIFEST.md](MANIFEST.md). Invalid manifests still load but show up under **Settings → Manifest Warnings**.
 
 ## 5. Update workflow
+
+**Workspace tools (recommended).** Click the pencil on the tool's card, or right-click → **Edit with AI**, describe the change and paste the prompt into your AI. Workspace tools are live-linked, so edits show up in the host app without reinstalling. Then click **Publish** and choose Patch, Minor or Major. The hub bumps `version` for you. For a tool that came from a shared folder, use **Copy & edit** first. Do not bump `version` by hand, and do not ask an AI to.
+
+**Hand-managed source folders.** If you maintain a source folder yourself:
 
 1. Edit the files.
 2. Bump `version` in `tool.manifest.json`.

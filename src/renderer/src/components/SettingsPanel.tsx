@@ -1,7 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { ConnectAiSection } from './ConnectAiSection'
 import { SettingsAccordion } from './SettingsAccordion'
-import { X, Trash2, FolderOpen, ToggleLeft, ToggleRight, RefreshCw, Cpu, Github, Users, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle, Bot } from 'lucide-react'
+import { AddHostModal } from './AddHostModal'
+import { useHosts } from '../hooks/useHosts'
+import { useHostSetup, startHostSetup, cancelHostSetup, dismissHostSetup } from '../hooks/useHostSetup'
+import { targetNeedsVersion, type HostDef } from '../../../shared/host-defs'
+import { X, Check, Loader2, Plus, Pencil, Trash2, FolderOpen, ToggleLeft, ToggleRight, Cpu, Github, ChevronDown, ShieldAlert, ShieldCheck, AlertTriangle, Bot } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HubSettings, ToolSource } from '../../../shared/settings-types'
 
@@ -13,12 +17,15 @@ const HOST_LABELS: Record<string, string> = {
   illustrator: 'Illustrator',
   blender: 'Blender',
   unreal: 'Unreal Engine',
-  unity: 'Unity (project folder for packages/assets)',
+  unity: 'Unity (Project folder)',
   cavalry: 'Cavalry',
   premiere: 'Premiere Pro',
   zbrush: 'ZBrush',
   touchdesigner: 'TouchDesigner',
 }
+
+// Sub-heading inside an accordion: smaller and dimmer than the accordion title so the hierarchy reads top-down.
+const SUB_LABEL = 'text-[10px] font-semibold uppercase tracking-wider text-white/40'
 
 type SectionId = 'tools' | 'ai' | 'warnings' | 'hosts'
 
@@ -33,7 +40,6 @@ function slugify(path: string): string {
 
 export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
-  const [saving, setSaving] = useState(false)
   // Accordion: only one section open at a time; clicking the open one closes it.
   const [sharedOpen, setSharedOpen] = useState(false)
   const [openSection, setOpenSection] = useState<SectionId | null>('tools')
@@ -42,6 +48,9 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
   const [repoInput, setRepoInput] = useState('')
   const [repoError, setRepoError] = useState<string | null>(null)
   const [manifestErrors, setManifestErrors] = useState<Array<{ path: string; errors: string[] }>>([])
+  const { snapshot: hosts, reload: reloadHosts } = useHosts()
+  const [hostModal, setHostModal] = useState<{ existing?: { def: HostDef; file: string }; review?: { def: HostDef; summary?: string } } | null>(null)
+  const setup = useHostSetup()
 
   const reload = useCallback(() => {
     window.api.getSettings().then(setSettings)
@@ -52,15 +61,18 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
     reload()
   }, [reload])
 
-  const persist = useCallback(async (updated: HubSettings, opts: { rescan?: boolean } = {}) => {
-    setSaving(true)
-    try {
-      const saved = await window.api.setSettings(updated)
-      setSettings(saved)
-      if (opts.rescan !== false) onSourcesChanged()
-    } finally {
-      setSaving(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !hostModal && !e.defaultPrevented) onClose()
     }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hostModal, onClose])
+
+  const persist = useCallback(async (updated: HubSettings, opts: { rescan?: boolean } = {}) => {
+    const saved = await window.api.setSettings(updated)
+    setSettings(saved)
+    if (opts.rescan !== false) onSourcesChanged()
   }, [onSourcesChanged])
 
   const fixManifest = useCallback(
@@ -150,18 +162,86 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
     })
   }, [settings, persist])
 
+  const customHosts = hosts?.custom ?? []
+  const pickAppFolder = async (hostId: string): Promise<void> => {
+    const path = await window.api.openFolderDialog()
+    if (!path || !settings) return
+    await persist({ ...settings, hostOverrides: { ...settings.hostOverrides, [hostId]: path } })
+  }
+
+  const clearAppFolder = async (hostId: string): Promise<void> => {
+    if (!settings) return
+    const next = { ...settings.hostOverrides }
+    delete next[hostId]
+    await persist({ ...settings, hostOverrides: next })
+  }
+
+  /** One row per host app: built-in and added-by-you look the same, apart from their actions. */
+  const renderHostRow = (o: { id: string; name: string; sub: string; title?: string; canOverride: boolean; actions?: ReactNode }): ReactNode => {
+    const path = settings?.hostOverrides?.[o.id]
+    return (
+      <div key={o.id} className="flex items-center gap-2 rounded-md bg-white/[0.03] border border-white/[0.06] px-2.5 py-1.5">
+        <div className="flex-1 min-w-0">
+          <p className="text-xs text-white/75 truncate">{o.name}</p>
+          <p className={`text-[9px] truncate ${path ? 'text-blue-300/70' : 'text-white/30'}`} title={path ?? o.title ?? o.sub}>
+            {path ? `Installed at ${path}` : o.sub}
+          </p>
+        </div>
+        {o.canOverride && path && (
+          <button onClick={() => clearAppFolder(o.id)} className="text-white/30 hover:text-white/70" title="Go back to auto-detect">
+            <X size={12} />
+          </button>
+        )}
+        {o.canOverride && (
+          <button onClick={() => pickAppFolder(o.id)} className="text-white/30 hover:text-white/70" title="Choose where this app is installed">
+            <FolderOpen size={13} />
+          </button>
+        )}
+        {o.actions}
+      </div>
+    )
+  }
+  const removeHost = useCallback(
+    async (name: string, file: string) => {
+      if (!window.confirm(`Remove ${name}? Tools already made for it stay in your workspace but can't be installed until it is added again.`)) return
+      const res = await window.api.deleteHost(file)
+      if (!res.ok) toast.error(res.errors.join(' '))
+      else await reloadHosts()
+    },
+    [reloadHosts]
+  )
+
   const sharedSources = (settings?.sources ?? []).filter((s) => s.type !== 'workspace')
   const overrideCount = Object.values(settings?.hostOverrides ?? {}).filter(Boolean).length
 
   return (
-    <div className="fixed inset-0 z-50 flex" onClick={onClose}>
-      {/* Backdrop */}
-      <div className="flex-1 bg-black/40" />
+    <>
+      {hostModal && (
+        <AddHostModal
+          existing={hostModal.existing}
+          review={hostModal.review}
+          appPaths={settings?.hostOverrides ?? {}}
+          locations={hosts?.locations ?? []}
+          onClose={() => setHostModal(null)}
+          onSaved={async (appPath) => {
+            if (appPath && settings) {
+              const next = { ...settings.hostOverrides }
+              if (appPath.path) next[appPath.id] = appPath.path
+              else delete next[appPath.id]
+              await persist({ ...settings, hostOverrides: next })
+            }
+            reloadHosts()
+          }}
+        />
+      )}
+      {/* Click-away layer. Sits under the sidebar (z-0 vs its z-20) so the rail stays usable. */}
+      <div className="fixed inset-0 z-0 bg-black/50 animate-fade-in" onClick={onClose} />
 
-      {/* Panel */}
+      {/* Drawer anchored to the sidebar's right edge */}
       <div
-        className="w-80 h-full flex flex-col bg-[#111] border-l border-white/10 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label="Settings"
+        className="absolute left-full inset-y-0 z-10 w-[450px] flex flex-col bg-[#0e0e0e] border-r border-white/10 shadow-[8px_0_32px_rgba(0,0,0,0.6)] animate-drawer-in"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
@@ -176,14 +256,14 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           <SettingsAccordion
-            title="Tools & Sources"
+            title="Tool Sources"
             icon={<FolderOpen size={13} className="text-white/40" />}
             open={openSection === 'tools'}
             onToggle={() => toggleSection('tools')}
           >
             <div>
-              <p className="text-xs font-semibold text-white/80 mb-1">My workspace</p>
-              <p className="text-[10px] text-white/30 mb-3">
+              <h4 className={SUB_LABEL}>My workspace</h4>
+              <p className="text-[10px] leading-relaxed text-white/30 mt-1.5 mb-3">
                 Your tools live here, live-linked into your apps. Put it in a cloud-synced folder to use it on multiple computers.
               </p>
 
@@ -245,12 +325,9 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
                 aria-expanded={sharedOpen}
                 className="w-full flex items-center gap-2 text-left group"
               >
-                <Users size={12} className="text-white/40" />
-                <span className="flex-1 text-[11px] font-semibold text-white/60 group-hover:text-white/80 transition-colors">
-                  Shared folders
-                </span>
+                <h4 className={`flex-1 ${SUB_LABEL} group-hover:text-white/60 transition-colors`}>Shared folders</h4>
                 <span className="text-[9px] text-white/30">{sharedSources.length > 0 ? sharedSources.length : 'Optional'}</span>
-                <ChevronDown size={12} className={`text-white/40 transition-transform ${sharedOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown size={11} className={`text-white/30 transition-transform ${sharedOpen ? 'rotate-180' : ''}`} />
               </button>
               {!sharedOpen && (
                 <p className="mt-1 text-[10px] text-white/30 truncate">
@@ -399,7 +476,7 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
             </div>          </SettingsAccordion>
 
           <SettingsAccordion
-            title="Connect AI apps"
+            title="AI Agents"
             icon={<Bot size={13} className="text-white/40" />}
             open={openSection === 'ai'}
             onToggle={() => toggleSection('ai')}
@@ -442,70 +519,121 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
 
           {/* Host path overrides */}
           <SettingsAccordion
-            title="Host App Overrides"
+            title="Host Apps"
             icon={<Cpu size={13} className="text-white/40" />}
             open={openSection === 'hosts'}
             onToggle={() => toggleSection('hosts')}
             badge={
-              overrideCount > 0 ? (
+              setup?.running ? (
+                <span className="flex items-center gap-1 text-[9px] px-1.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                  <Loader2 size={9} className="animate-spin" /> Setting up
+                </span>
+              ) : overrideCount > 0 ? (
                 <span className="text-[9px] px-1.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
                   {overrideCount} set
                 </span>
               ) : undefined
             }
           >
-            <p className="text-[10px] text-white/30 mb-3">
-              Override the auto-detected install path for a host app.
-              Leave blank to use auto-detection.
-            </p>
-            <div className="space-y-2">
-              {Object.entries(HOST_LABELS).map(([hostId, label]) => (
-                <div key={hostId} className="flex items-center gap-2">
-                  <span className="text-xs text-white/50 w-24 shrink-0">{label}</span>
-                  <input
-                    key={`${hostId}:${settings?.hostOverrides?.[hostId] ?? ''}`}
-                    type="text"
-                    placeholder="auto-detect"
-                    defaultValue={settings?.hostOverrides?.[hostId] ?? ''}
-                    onBlur={(e) => {
-                      if (!settings) return
-                      const v = e.target.value.trim()
-                      if (v === (settings.hostOverrides?.[hostId] ?? '')) return
-                      const next = { ...settings.hostOverrides }
-                      if (v) next[hostId] = v; else delete next[hostId]
-                      persist({ ...settings, hostOverrides: next })
-                    }}
-                    className="flex-1 text-[10px] bg-white/[0.04] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 placeholder-white/20 focus:outline-none focus:border-white/20 transition-colors"
-                  />
-                  <button
-                    onClick={async () => {
-                      const path = await window.api.openFolderDialog()
-                      if (!path || !settings) return
-                      await persist({ ...settings, hostOverrides: { ...settings.hostOverrides, [hostId]: path } })
-                    }}
-                    className="shrink-0 text-white/30 hover:text-white/60 transition-colors"
-                    title="Browse"
-                  >
-                    <FolderOpen size={13} />
-                  </button>
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <p className="text-[10px] text-white/30">
+                Where Tools Hub installs tools. Built-in apps are found automatically; add any other app that has a plugins, scripts or skills folder.
+              </p>
+              <button
+                onClick={() => setHostModal({})}
+                className="shrink-0 flex items-center gap-1 text-[10px] text-blue-300 hover:text-blue-200"
+              >
+                <Plus size={11} /> Add host app
+              </button>
+            </div>
+
+            {setup && (
+              <div className="mb-3 rounded-md border border-blue-400/20 bg-blue-500/[0.06] px-2.5 py-2">
+                {setup.running ? (
+                  <div className="flex items-center gap-2">
+                    <Loader2 size={13} className="shrink-0 animate-spin text-blue-300" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-white/80 truncate">Setting up {setup.appName}</p>
+                      <p className="text-[9px] text-white/40 truncate">{setup.steps[setup.steps.length - 1] ?? 'Starting…'}</p>
+                    </div>
+                    <button onClick={cancelHostSetup} className="text-[10px] text-white/40 hover:text-white/80">Stop</button>
+                  </div>
+                ) : setup.done ? (
+                  <div className="flex items-center gap-2">
+                    <Check size={13} className="shrink-0 text-emerald-400" />
+                    <p className="min-w-0 flex-1 text-xs text-white/80 truncate">{setup.appName} is ready</p>
+                    <button
+                      onClick={() => {
+                        const def = hosts?.custom.find((h) => h.def.id === setup.done?.hostId)?.def
+                        if (def) setHostModal({ review: { def, summary: setup.done?.summary } })
+                        dismissHostSetup()
+                      }}
+                      className="text-[10px] text-blue-300 hover:text-blue-200"
+                    >
+                      Review
+                    </button>
+                    <button onClick={dismissHostSetup} className="text-white/30 hover:text-white/70" title="Dismiss"><X size={12} /></button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <p className="flex gap-1.5 text-[10px] text-amber-300/80 whitespace-pre-wrap">
+                      <AlertTriangle size={11} className="mt-px shrink-0" /> {setup.error}
+                    </p>
+                    <div className="flex gap-3">
+                      <button onClick={() => startHostSetup(setup.appName, setup.agentId)} className="text-[10px] text-blue-300 hover:text-blue-200">Try again</button>
+                      <button onClick={dismissHostSetup} className="text-[10px] text-white/40 hover:text-white/80">Dismiss</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(hosts?.issues ?? []).map((i) => (
+              <div key={i.file} className="mb-2 rounded-md bg-amber-500/5 border border-amber-500/15 p-2">
+                <p className="text-[9px] text-amber-400/60 truncate font-mono" title={i.file}>
+                  {i.file.split(/[\\/]/).slice(-2).join('/')}
+                </p>
+                {i.errors.slice(0, 3).map((err, j) => (
+                  <p key={j} className="text-[9px] text-amber-300/50 mt-0.5">• {err}</p>
+                ))}
+              </div>
+            ))}
+
+            {customHosts.length > 0 && (
+              <>
+                <p className="text-[9px] uppercase tracking-wider text-white/25 mb-1.5">Added by you</p>
+                <div className="space-y-1 mb-4">
+                  {customHosts.map((h) =>
+                    renderHostRow({
+                      id: h.def.id,
+                      name: h.def.displayName,
+                      sub: h.locationLabel,
+                      title: h.file,
+                      canOverride: !!h.def.detect || Object.values(h.def.targets).some(targetNeedsVersion),
+                      actions: (
+                        <>
+                          <button onClick={() => setHostModal({ existing: { def: h.def, file: h.file } })} className="text-white/30 hover:text-white/70" title="Edit">
+                            <Pencil size={12} />
+                          </button>
+                          <button onClick={() => removeHost(h.def.displayName, h.file)} className="text-white/30 hover:text-red-300" title="Remove">
+                            <Trash2 size={12} />
+                          </button>
+                        </>
+                      ),
+                    })
+                  )}
                 </div>
-              ))}
+                <p className="text-[9px] uppercase tracking-wider text-white/25 mb-1.5">Built in</p>
+              </>
+            )}
+            <div className="space-y-1">
+              {Object.entries(HOST_LABELS).map(([hostId, label]) =>
+                renderHostRow({ id: hostId, name: label, sub: 'Auto-detected', canOverride: true })
+              )}
             </div>
           </SettingsAccordion>
         </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3 border-t border-white/10">
-          <button
-            onClick={() => { onSourcesChanged(); onClose() }}
-            disabled={saving}
-            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-white/[0.06] hover:bg-white/10 text-xs text-white/70 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={12} />
-            Rescan &amp; Close
-          </button>
-        </div>
       </div>
-    </div>
+    </>
   )
 }

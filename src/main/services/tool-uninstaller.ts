@@ -7,7 +7,8 @@ import { exec, execSync } from 'child_process'
 import type { ToolManifest, InstallResult, ManagedFileManifest } from '../../shared/types'
 import { getDetectionPathsForVersion } from './install-detector'
 import { expandPath } from './path-resolver'
-import { removeLedgerEntry } from './install-ledger'
+import { getLedgerEntries, removeLedgerEntry } from './install-ledger'
+import { isManagedFigmaDir } from './install-strategies/figma-plugin'
 import { HubConfig } from '../../shared/hub.config'
 import { removeLinkIfPresent } from './dev-link'
 
@@ -138,6 +139,19 @@ export async function uninstallTool(
 
       case 'houdini_package': {
         if (!appPath) return { success: false, error: 'App path required' }
+        if (tool.files && tool.files.length > 0) {
+          // Contents-install: remove exactly what was copied into packages/.
+          let removed = false
+          for (const f of tool.files) {
+            const p = join(appPath, 'packages', f.destination)
+            if (!existsSync(p)) continue
+            if (statSync(p).isDirectory()) await deleteFolderWithElevation(p)
+            else await deleteWithElevation(p)
+            removed = true
+          }
+          if (!removed) return { success: false, error: 'Package not found' }
+          break
+        }
         const pkgJson = join(appPath, 'packages', tool.installDetection.relativePath || `${tool.id}.json`)
         const pkgDir = join(appPath, 'packages', tool.folderName || tool.id)
         if (!existsSync(pkgJson) && !existsSync(pkgDir)) {
@@ -174,8 +188,14 @@ export async function uninstallTool(
         return { success: true }
       }
 
-      case 'figma_plugin':
-        return { success: false, error: 'Cannot uninstall Figma plugins locally' }
+      case 'figma_plugin': {
+        // Only the staged copy is ours to delete; a live-linked workspace folder is left alone.
+        const entry = getLedgerEntries(tool.id)[0]
+        if (entry?.installPath && !entry.linked && isManagedFigmaDir(entry.installPath)) {
+          rmSync(entry.installPath, { recursive: true, force: true })
+        }
+        break
+      }
 
       case 'bundle': {
         // Bundle uninstall:

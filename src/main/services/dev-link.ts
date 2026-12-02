@@ -76,6 +76,7 @@ export function linkMappings(tool: ToolManifest, toolDir: string, installDir: st
     case 'c4d_plugin':
     case 'c4d_script':
     case 'houdini_package':
+      if (tool.toolType === 'houdini_package' && fromFiles()) break
       out.push({ dest: join(installDir, folder), src: toolDir, kind: 'dir' })
       break
     case 'host_tool': {
@@ -115,7 +116,7 @@ export function clearLinks(maps: LinkMapping[]): void {
 }
 
 export function applyLinks(maps: LinkMapping[]): LinkOutcome {
-  if (maps.length === 0) return { linked: false, note: 'This tool type is installed as a copy; re-install after edits.' }
+  if (maps.length === 0) return { linked: false, note: 'Installed. If you edit this tool in the future, re-install it afterward.' }
   let note: string | undefined
   let allLinked = true
 
@@ -145,8 +146,8 @@ export function applyLinks(maps: LinkMapping[]): LinkOutcome {
       const code = (err as NodeJS.ErrnoException).code
       note =
         code === 'EPERM' && process.platform === 'win32' && m.kind === 'file'
-          ? 'Installed a copy: Windows only allows linking single files with Developer Mode on. Re-install after edits.'
-          : `Installed a copy; could not create a live link (${(err as Error).message}).`
+          ? 'Installed. If you edit this tool in the future, re-install it afterward (or enable Windows Developer Mode to skip that).'
+          : 'Installed. If you edit this tool in the future, re-install it afterward.'
     }
   }
   return allLinked ? { linked: true } : { linked: false, note }

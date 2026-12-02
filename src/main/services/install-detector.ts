@@ -164,10 +164,14 @@ export function checkInstallStatus(
     return checkForUpdate(absPath, tool, catalog)
   }
 
-  // ── Figma plugins — can't be detected locally ─────────────────────────────
-  if (tool.toolType === 'figma_plugin') return 'not_installed'
+  // ── Figma plugins — only known through the ledger (Figma has no detectable install) ──
+  if (tool.toolType === 'figma_plugin') return checkViaLedger(tool.id, tool.version, '') ?? 'not_installed'
 
-  if (!detection.relativePath) return 'not_installed'
+  // ── Custom detection (e.g. os_tool with bat/sh installer) — only known through the ledger ──
+  if (!detection.relativePath) {
+    if (detection.method === 'custom') return checkViaLedger(tool.id, tool.version, '') ?? 'not_installed'
+    return 'not_installed'
+  }
 
   // ── CEP extensions ────────────────────────────────────────────────────────
   if (tool.toolType === 'cep_extension') {
@@ -197,11 +201,11 @@ export function checkInstallStatus(
 /** Status of a host_tool at one host version (appPath omitted for user-level targets). */
 function checkHostToolAt(tool: ToolManifest, appPath?: string): InstallStatus {
   const fromLedger = checkViaLedger(tool.id, tool.version, hostVersionLabel(appPath))
-  if (fromLedger !== null) return fromLedger
   const rel = tool.installDetection.relativePath
   const dir = tool.host && tool.target ? resolveHostToolDir(tool.host, tool.target, appPath) : null
-  if (!rel || !dir) return 'not_installed'
-  return existsSync(join(dir, rel)) ? 'installed' : 'not_installed'
+  const onDisk = !!rel && !!dir && existsSync(join(dir, rel))
+  if (fromLedger !== null) return onDisk || !rel || !dir || tool.installDetection.method === 'custom' ? fromLedger : 'not_installed'
+  return onDisk ? 'installed' : 'not_installed'
 }
 
 export function checkToolInAppVersion(
@@ -215,10 +219,16 @@ export function checkToolInAppVersion(
 
   // Ledger fast path (uses host version = the year/version label, not the path)
   const versionLabel = appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? appPath
-  const fromLedger = checkViaLedger(tool.id, tool.version, versionLabel)
-  if (fromLedger !== null) return fromLedger
-
   const candidates = getDetectionPathsForVersion(tool, appPath)
+  const fromLedger = checkViaLedger(tool.id, tool.version, versionLabel)
+  if (fromLedger !== null) {
+    // The ledger only proves we copied once; the file must still be on disk (the Scripts folder itself always exists).
+    if (fromLedger !== 'not_installed' && candidates.length > 0 && !candidates.some((p) => existsSync(p))) {
+      return 'not_installed'
+    }
+    return fromLedger
+  }
+
   const installedPath = candidates.find((p) => existsSync(p))
   if (!installedPath) return 'not_installed'
 

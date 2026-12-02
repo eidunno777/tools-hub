@@ -176,10 +176,43 @@ const HOUDINI_README = `# {name}
 
 Houdini package. Put your Python modules, HDAs (otls/) and scripts in this folder.
 The hub writes a package json next to it that adds this folder to HOUDINI_PATH.
+
+## Startup
+
+\`python<ver>libs/uiready.py\` runs when the Houdini UI is ready and calls \`startup()\` in
+\`scripts/python/{snake}/__init__.py\`. Put shelf-tool and other setup there.
+
+Don't use \`scripts/123.py\` or \`456.py\`: Houdini runs only the first one it finds on the path, so with
+several tool packages installed the others silently never run.
 `
 
-const HOUDINI_PY = `# Runs when Houdini starts with this package loaded.
-print("{name} loaded")
+const HOUDINI_MODULE = `"""{name} - Houdini startup. Called from python<ver>libs/uiready.py once the UI is ready."""
+import os
+
+import hou
+
+
+def startup():
+    """Never raises, so a bug here can't break Houdini startup."""
+    try:
+        print("{name} loaded")
+        # Example: add a shelf tool to the shared EWL shelf.
+        #   shelf = hou.shelves.shelves().get("ewl_tools")
+        #   if shelf is None:
+        #       path = os.path.join(hou.text.expandString("$HOUDINI_USER_PREF_DIR"), "toolbar", "ewl_tools.shelf")
+        #       shelf = hou.shelves.newShelf(file_path=path, name="ewl_tools", label="EWL")
+        #       sets = hou.shelves.shelfSets()
+        #       shelf_set = sets.get("shelf_set_1") or next(iter(sets.values()), None)
+        #       if shelf_set is not None:
+        #           shelf_set.setShelves(tuple(shelf_set.shelves()) + (shelf,))
+        #   shelf.setTools(tuple(shelf.tools()) + (tool,))
+    except Exception as e:
+        print("{name}: startup failed (%s)" % e)
+`
+
+const HOUDINI_UIREADY = `import {snake} as _tool
+
+_tool.startup()
 `
 
 const PS_JSX = `/**
@@ -301,6 +334,20 @@ const BINARY_README = `# {name}
 
 Drop the actual file(s) for this tool into this folder, then make sure the
 manifest's \`fileName\` / \`installDetection.relativePath\` match the file name.
+`
+
+const FIGMA_MANIFEST = `{
+  "name": "{name}",
+  "id": "0000000000000000000",
+  "api": "1.0.0",
+  "main": "code.js",
+  "editorType": ["figma"]
+}
+`
+
+const FIGMA_CODE = `// {name}
+figma.notify("{name} ran.");
+figma.closePlugin();
 `
 
 const GENERIC_README = `# {name}
@@ -450,7 +497,8 @@ export const TOOL_KINDS: ToolKind[] = [
     detection: { method: 'file_exists', relativePath: '{id}.json' },
     starter: [
       { path: 'README.md', content: HOUDINI_README },
-      { path: 'scripts/123.py', content: HOUDINI_PY },
+      { path: 'scripts/python/{snake}/__init__.py', content: HOUDINI_MODULE },
+      ...['3.9', '3.10', '3.11', '3.13'].map((v) => ({ path: `python${v}libs/uiready.py`, content: HOUDINI_UIREADY })),
       { path: 'otls/.gitkeep', content: '' },
     ],
     howToTest: 'Install it, restart Houdini, then check the Tab menu / Python shell.',
@@ -463,13 +511,17 @@ export const TOOL_KINDS: ToolKind[] = [
     icon: 'pen-tool',
     requiresAppVersion: false,
     key: 'figma-plugin',
-    label: 'Plugin (opens its Figma page)',
-    summary: 'Opens the plugin\'s Figma Community page in the browser.',
+    label: 'Plugin (manual import into Figma)',
+    summary: 'Figma can\'t install plugins automatically. "Download Plugin" saves the folder locally and shows its manifest.json; the user imports it via Plugins > Development > Import plugin from manifest. With no manifest.json in the folder, it just opens openUrl instead.',
     toolType: 'figma_plugin',
     manifest: { openUrl: 'https://www.figma.com/community/plugins' },
     detection: { method: 'custom' },
-    starter: [{ path: 'README.md', content: GENERIC_README }],
-    howToTest: 'Set openUrl to your plugin page; the Install button opens it.',
+    starter: [
+      { path: 'manifest.json', content: FIGMA_MANIFEST },
+      { path: 'code.js', content: FIGMA_CODE },
+      { path: 'README.md', content: GENERIC_README },
+    ],
+    howToTest: 'Click Download Plugin, then in Figma: Plugins > Development > Import plugin from manifest and paste the copied path.',
   },
   // ── OS ──
   {
@@ -670,14 +722,26 @@ export const TOOL_KINDS: ToolKind[] = [
 
 // ─── Lookups ─────────────────────────────────────────────────────────────────
 
+/** Kinds generated from user-defined hosts (hosts/*.json). Set by the host loader; empty by default. */
+let customKinds: ToolKind[] = []
+
+export function setCustomKinds(kinds: ToolKind[]): void {
+  customKinds = kinds
+}
+
+/** Built-in kinds plus those of every loaded custom host. */
+export function allKinds(): ToolKind[] {
+  return customKinds.length ? [...TOOL_KINDS, ...customKinds] : TOOL_KINDS
+}
+
 export function getKind(key: string): ToolKind | undefined {
-  return TOOL_KINDS.find((k) => k.key === key)
+  return allKinds().find((k) => k.key === key)
 }
 
 /** Hosts in display order, with their kinds grouped under them. */
 export function listKindHosts(): KindHost[] {
   const seen = new Map<string, KindHost>()
-  for (const k of TOOL_KINDS) {
+  for (const k of allKinds()) {
     if (!seen.has(k.hostId)) seen.set(k.hostId, { id: k.hostId, label: k.hostLabel, category: k.category })
   }
   // os is the catch-all (shown as "Other"), so it goes last.
@@ -685,14 +749,14 @@ export function listKindHosts(): KindHost[] {
 }
 
 export function kindsForHost(hostId: string): ToolKind[] {
-  return TOOL_KINDS.filter((k) => k.hostId === hostId)
+  return allKinds().filter((k) => k.hostId === hostId)
 }
 
 /** Best-effort reverse lookup from a manifest to the kind it was built from. */
 export function kindForManifest(
   m: Pick<ToolManifest, 'toolType' | 'host' | 'target' | 'isScriptUIPanel'>
 ): ToolKind | undefined {
-  return TOOL_KINDS.find((k) => {
+  return allKinds().find((k) => {
     if (k.toolType !== m.toolType) return false
     if (k.toolType === 'host_tool') {
       return k.manifest.host === m.host && k.manifest.target === m.target

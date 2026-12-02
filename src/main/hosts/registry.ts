@@ -44,7 +44,7 @@ export async function detectGenericHosts(
 ): Promise<Record<string, AppVersion[]>> {
   const out: Record<string, AppVersion[]> = {}
   await Promise.all(
-    ADAPTERS.filter((a) => !LEGACY_HOSTS.has(a.id)).map(async (a) => {
+    getAllAdapters().filter((a) => !LEGACY_HOSTS.has(a.id)).map(async (a) => {
       try {
         const installs = await a.detect(overrides)
         out[a.id] = installs.map((i) => ({
@@ -71,7 +71,7 @@ export function hostVersionLabel(appPath?: string): string {
  * the host/target is unknown or needs a version that wasn't supplied.
  */
 export function resolveHostToolDir(host: string, target: string, appPath?: string): string | null {
-  const adapter = ADAPTER_MAP.get(host)
+  const adapter = getAdapter(host)
   if (!adapter) return null
   const version = hostVersionLabel(appPath)
   const dir = adapter.resolveTarget(target, { version, installPath: appPath ?? '' })
@@ -87,11 +87,25 @@ const ADAPTER_MAP = new Map<string, HostAdapter>(
   ADAPTERS.map((a) => [a.id, a])
 )
 
-export function getAdapter(id: string): HostAdapter | undefined {
-  return ADAPTER_MAP.get(id)
+/** Adapters defined by the user in hosts/*.json. Replaced wholesale by setCustomAdapters. */
+let customAdapters: HostAdapter[] = []
+let customMap = new Map<string, HostAdapter>()
+
+export function setCustomAdapters(adapters: HostAdapter[]): void {
+  customAdapters = adapters.filter((a) => !ADAPTER_MAP.has(a.id))
+  customMap = new Map(customAdapters.map((a) => [a.id, a]))
 }
 
+export function getAdapter(id: string): HostAdapter | undefined {
+  return ADAPTER_MAP.get(id) ?? customMap.get(id)
+}
+
+/** Built-in adapters followed by user-defined ones. */
 export function getAllAdapters(): HostAdapter[] {
+  return customAdapters.length ? [...ADAPTERS, ...customAdapters] : ADAPTERS
+}
+
+export function getBuiltinAdapters(): HostAdapter[] {
   return ADAPTERS
 }
 
