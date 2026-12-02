@@ -1,4 +1,4 @@
-import { LayoutGrid, Settings } from 'lucide-react'
+import { ArrowUpCircle, LayoutGrid, Settings } from 'lucide-react'
 import { AppIcon } from '../lib/app-icons'
 import type { CategoryInfo, ToolState } from '../../../shared/types'
 
@@ -9,6 +9,10 @@ interface SidebarProps {
   onSelect: (categoryId: string | null) => void
   settingsOpen: boolean
   onToggleSettings: () => void
+  /** Show only tools with a pending update. */
+  updatesOnly: boolean
+  onToggleUpdatesOnly: () => void
+  updateCount: number
   /** Drawer rendered flush against the rail's right edge. */
   settingsPanel?: React.ReactNode
 }
@@ -48,6 +52,9 @@ export function Sidebar({
   onSelect,
   settingsOpen,
   onToggleSettings,
+  updatesOnly,
+  onToggleUpdatesOnly,
+  updateCount,
   settingsPanel
 }: SidebarProps) {
   const entries = categories
@@ -74,6 +81,27 @@ export function Sidebar({
             <span className="block text-sm font-medium text-white whitespace-nowrap">All tools</span>
           </span>
         </Row>
+
+        {(updateCount > 0 || updatesOnly) && (
+          <Row
+            active={updatesOnly}
+            onClick={onToggleUpdatesOnly}
+            title={updatesOnly ? 'Showing updates only (click to clear)' : 'Show tools with updates available'}
+          >
+            <span className="relative flex items-center justify-center w-9 h-9 shrink-0 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
+              <ArrowUpCircle size={16} className="text-emerald-300" />
+              <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 flex items-center justify-center rounded-full bg-emerald-500/30 border border-emerald-400/30 text-[10px] leading-none text-emerald-100 group-hover/sidebar:opacity-0 transition-opacity">
+                {updateCount}
+              </span>
+            </span>
+            <span className={labelCls}>
+              <span className="block text-sm font-medium text-white whitespace-nowrap">Updates available</span>
+              <span className="block text-[11px] text-white/40 whitespace-nowrap">
+                {updateCount} tool{updateCount === 1 ? '' : 's'}
+              </span>
+            </span>
+          </Row>
+        )}
 
         <div className="my-2 border-t border-white/[0.06]" />
 

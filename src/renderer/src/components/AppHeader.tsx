@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, RefreshCw, FolderOpen, FileArchive } from 'lucide-react'
+import { Plus, RefreshCw, FolderOpen, FileArchive, Search, X, ArrowUpCircle, Loader2 } from 'lucide-react'
 import logoSvg from '../../../../logo/tools-hub-logo-rounded.svg'
 import { HubConfig } from '../../../shared/hub.config'
 
@@ -10,6 +10,12 @@ interface AppHeaderProps {
   /** Tools found without a manifest; shown as a header badge that scrolls to "Needs setup". */
   needsSetupCount?: number
   onShowNeedsSetup?: () => void
+  search: string
+  onSearchChange: (value: string) => void
+  /** Number of tools with an update pending; the "Update all" button shows when > 0. */
+  updateCount: number
+  updatingAll: boolean
+  onUpdateAll: () => void
 }
 
 export function AppHeader({
@@ -18,6 +24,11 @@ export function AppHeader({
   onAddExisting,
   needsSetupCount = 0,
   onShowNeedsSetup,
+  search,
+  onSearchChange,
+  updateCount,
+  updatingAll,
+  onUpdateAll,
 }: AppHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -37,7 +48,41 @@ export function AppHeader({
         <img src={logoSvg} alt="Logo" className="w-9 h-9 shrink-0" />
         <h1 className="text-lg font-semibold tracking-tight">{HubConfig.productName}</h1>
       </div>
-      <div className="flex items-center gap-1 no-drag">
+      <div className="flex items-center gap-1 no-drag min-w-0">
+        <div className="relative mr-1 min-w-0">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onSearchChange('')
+            }}
+            placeholder="Search tools"
+            aria-label="Search tools"
+            className="w-36 sm:w-48 rounded-lg bg-white/[0.06] border border-white/10 pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-blue-400/50"
+          />
+          {search && (
+            <button
+              onClick={() => onSearchChange('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-white/40 hover:text-white/80"
+              title="Clear search"
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+        {updateCount > 0 && (
+          <button
+            onClick={onUpdateAll}
+            disabled={updatingAll}
+            className="flex items-center gap-1.5 px-2 py-1 mr-1 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[11px] text-emerald-200 hover:bg-emerald-500/25 transition-colors disabled:opacity-60 whitespace-nowrap"
+            title="Install every pending tool update, one after another"
+          >
+            {updatingAll ? <Loader2 size={12} className="animate-spin" /> : <ArrowUpCircle size={12} />}
+            {updatingAll ? 'Updating…' : `Update all (${updateCount})`}
+          </button>
+        )}
         {needsSetupCount > 0 && (
           <button
             onClick={onShowNeedsSetup}

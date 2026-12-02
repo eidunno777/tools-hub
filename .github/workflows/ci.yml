@@ -8,8 +8,12 @@ on:
 
 jobs:
   typecheck-and-test:
-    name: Typecheck & Tests
-    runs-on: ubuntu-latest
+    name: Typecheck & Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +30,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # Generated docs only need to be checked once; they are identical on every OS.
       - name: AI docs in sync
+        if: runner.os == 'Linux'
         run: npx tsx scripts/build-ai-docs.ts --check
 
       - name: Run tests

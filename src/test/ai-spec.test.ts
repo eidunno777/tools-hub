@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
-import { TOOL_KINDS, buildManifestForKind } from '../shared/tool-kinds'
-import { buildAgentsMd, buildChatPrompt, buildHostPrompt, buildEditPrompt, buildSkillMd, buildSpecMarkdown, selectInlineFiles } from '../shared/ai-spec'
+import { TOOL_KINDS, buildManifestForKind, getHostKnowledge, listKindHosts } from '../shared/tool-kinds'
+import { buildAgentsMd, buildHostNotes, buildChatPrompt, buildHostPrompt, buildEditPrompt, buildSkillMd, buildSpecMarkdown, selectInlineFiles } from '../shared/ai-spec'
 import { ensureWorkspace, GENERATED_MARKER } from '../main/services/workspace-files'
 import { findSchemaPath, validateManifest } from '../main/services/catalog-scanner'
 
@@ -46,6 +46,37 @@ describe('kind table is the single source of truth', () => {
     expect(p).toContain('"Ableton Live"')
     expect(p).toContain('`create_host`')
     expect(buildHostPrompt()).toContain('<the app I use')
+  })
+
+  it('built-in hosts and kinds carry notes and doc links', () => {
+    for (const kind of TOOL_KINDS) {
+      expect(kind.notes, kind.key).toBeTruthy()
+      for (const url of kind.docs ?? []) expect(url, kind.key).toMatch(/^https?:\/\//)
+    }
+    for (const host of listKindHosts().filter((h) => h.id !== 'os')) {
+      const k = getHostKnowledge(host.id)
+      expect(k?.notes, host.id).toBeTruthy()
+      expect(k?.docs.length, host.id).toBeGreaterThan(0)
+      for (const url of k?.docs ?? []) expect(url, host.id).toMatch(/^https?:\/\//)
+    }
+    expect(getHostKnowledge('aftereffects')?.notes).toContain('ES3')
+    expect(getHostKnowledge('no-such-host')).toBeUndefined()
+  })
+
+  it('surfaces host notes in the spec, AGENTS.md and host-scoped chat prompts', () => {
+    const ae = getHostKnowledge('aftereffects')!
+    expect(buildSpecMarkdown()).toContain(ae.notes)
+    expect(buildAgentsMd()).toContain(ae.docs[0])
+    const scoped = buildChatPrompt({ kindKey: 'blender-addon', toolName: 'Cube Maker' })
+    expect(scoped).toContain(getHostKnowledge('blender')!.notes)
+    expect(scoped).not.toContain(ae.notes)
+    expect(buildHostNotes(['houdini'])).toContain(getHostKnowledge('houdini')!.notes)
+    expect(buildHostNotes(['no-such-host'])).toBe('')
+  })
+
+  it('mentions the editing, linting and undo tools', () => {
+    const spec = buildSpecMarkdown()
+    for (const name of ['patches', 'revert_tool', 'read_file', 'get_install_status', 'test_tool']) expect(spec).toContain(name)
   })
 
   it('docs/AI-TOOL-SPEC.md is in sync (run `npm run build-ai-docs`)', () => {

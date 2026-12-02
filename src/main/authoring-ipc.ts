@@ -59,12 +59,16 @@ import {
   type AuthoringContext,
   type CreateToolSpec,
 } from './services/tool-publisher'
-import type { ToolManifest } from '../shared/types'
+import type { Catalog, DetectedApps, ToolManifest } from '../shared/types'
+import { getToolInstallStatus } from './services/install-status'
 import type { BumpKind } from '../shared/semver'
 import { getPublishRecord } from './services/publish-state'
 
 interface Deps {
   getTools: () => ToolManifest[]
+  /** Detected host apps and the catalog, for install-status queries from the MCP server. */
+  getInstallContext: () => Promise<{ apps: DetectedApps; catalog: Catalog }>
+
   /** Rescan sources and notify the renderer. */
   rescan: () => Promise<void>
   /** Install (or dev-install) a tool as if the user pressed Install. */
@@ -143,6 +147,17 @@ function startMcpIntegration(
 ): void {
   const userData = app.getPath('userData')
   const bridge = startBridge(userData, {
+    // Read-only: one tool when toolId is given, otherwise every tool the hub knows.
+    get_install_status: async (p) => {
+      const { apps, catalog } = await deps.getInstallContext()
+      const wanted = typeof p.toolId === 'string' && p.toolId ? p.toolId : ''
+      const tools = deps.getTools().filter((t) => !wanted || t.id === wanted)
+      if (wanted && tools.length === 0) throw new Error(`Tools Hub does not know a tool with id "${wanted}". Ask the user to refresh it, or call list_tools.`)
+      const seen = new Set<string>()
+      return tools
+        .filter((t) => !seen.has(t.id) && !!seen.add(t.id))
+        .map((t) => getToolInstallStatus(t, apps, catalog))
+    },
     publish_tool: async (p) => {
       const toolId = String(p.toolId ?? '')
       const bump = (['patch', 'minor', 'major', 'none'].includes(String(p.bump)) ? p.bump : 'patch') as BumpKind

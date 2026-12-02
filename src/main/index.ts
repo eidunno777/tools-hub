@@ -1,6 +1,6 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
-import { registerIpcHandlers } from './ipc-handlers'
+import { registerIpcHandlers, redetectHostsIfStale } from './ipc-handlers'
 import { migrateLegacyUserData } from './services/legacy-migration'
 import { HubConfig } from '../shared/hub.config'
 
@@ -29,6 +29,9 @@ function createWindow(): BrowserWindow {
 
   // Keep the versioned title; otherwise index.html's <title> overwrites it on load.
   mainWindow.on('page-title-updated', (e) => e.preventDefault())
+
+  // Pick up newly installed/removed host app versions when the user comes back to the hub (throttled).
+  mainWindow.on('focus', () => void redetectHostsIfStale())
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()

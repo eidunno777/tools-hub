@@ -1,14 +1,13 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
-import { join, basename } from 'path'
-import { homedir } from 'os'
+import { existsSync, readFileSync, statSync } from 'fs'
+import { join } from 'path'
 import { createHash } from 'crypto'
 import type { ToolManifest, Catalog, DetectedApps, InstallStatus } from '../../shared/types'
 import { expandPath } from './path-resolver'
 import { appVersionsFor } from '../../shared/app-versions'
-import { getLedgerEntry, getLedgerEntries } from './install-ledger'
+import { getLedgerEntries, normalizeLedgerPath } from './install-ledger'
+import { currentSourceHash } from './install-files'
 import { resolveToolSourceDir } from './source-resolver'
-import { HubConfig } from '../../shared/hub.config'
-import { hostTargetNeedsVersion, hostVersionLabel, resolveHostToolDir } from '../hosts/registry'
+import { hostTargetNeedsVersion, hostToolDirs, toolHostTarget } from '../hosts/registry'
 
 // ─── Semver helpers ───────────────────────────────────────────────────────────
 
@@ -28,16 +27,31 @@ function semverGt(a: string, b: string): boolean {
 
 // ─── Ledger-based detection ───────────────────────────────────────────────────
 
+interface LedgerMatch {
+  /** Only entries for this host adapter. */
+  hostId?: string
+  /** Only entries installed into one of these folders (the resolver's folders for this host/target). */
+  dirs?: string[]
+}
+
 /**
- * Fast path: if the ledger has an entry for this tool + host version,
- * compare the manifest version to what was installed.
+ * Fast path: if the ledger has an entry for this tool (in the folder the resolver points at),
+ * report its status from what was recorded:
+ *   - recorded files / folder gone              → not_installed
+ *   - manifest version newer than installed     → update_available
+ *   - source folder content differs from the
+ *     hash recorded at install (copied folder
+ *     and workspace tools; not live links)      → update_available
  *
- * Returns null if no ledger entry exists (caller should fall back to
- * the legacy file-exists + MD5 path).
+ * Returns null if no entry exists (caller falls back to the legacy file-exists + MD5 path).
  */
-function checkViaLedger(toolId: string, manifestVersion: string, hostVersion: string): InstallStatus | null {
-  const entry = getLedgerEntry(toolId, hostVersion)
-  if (!entry) return null
+function checkViaLedger(tool: ToolManifest, match: LedgerMatch = {}): InstallStatus | null {
+  const dirs = match.dirs && match.dirs.length > 0 ? new Set(match.dirs.map(normalizeLedgerPath)) : null
+  const entries = getLedgerEntries(tool.id).filter(
+    (e) => (!match.hostId || e.hostId === match.hostId) && (!dirs || dirs.has(normalizeLedgerPath(e.installPath)))
+  )
+  if (entries.length === 0) return null
+  const entry = entries.find((e) => !e.installPath || existsSync(e.installPath)) ?? entries[0]
 
   // Verify the install path still exists (tool wasn't removed manually)
   if (entry.installPath && !existsSync(entry.installPath)) return 'not_installed'
@@ -46,8 +60,13 @@ function checkViaLedger(toolId: string, manifestVersion: string, hostVersion: st
     if (missing) return 'not_installed'
   }
 
-  // Version comparison: manifest version > installed version → update available
-  return semverGt(manifestVersion, entry.version) ? 'update_available' : 'installed'
+  if (semverGt(tool.version, entry.version)) return 'update_available'
+
+  if (entry.contentHash && !entry.linked) {
+    const current = currentSourceHash(tool)
+    if (current && current !== entry.contentHash) return 'update_available'
+  }
+  return 'installed'
 }
 
 // ─── Legacy MD5-based update check ───────────────────────────────────────────
@@ -107,7 +126,7 @@ export function checkInstallStatus(
   // ── bundle tools ──────────────────────────────────────────────────────────
   if (tool.toolType === 'bundle') {
     // Ledger fast path
-    const fromLedger = checkViaLedger(tool.id, tool.version, '')
+    const fromLedger = checkViaLedger(tool)
     if (fromLedger !== null) return fromLedger
 
     // Legacy: file-exists + version-from-manifest check
@@ -142,10 +161,10 @@ export function checkInstallStatus(
   // ── Adapter-driven host tools ─────────────────────────────────────────────
   if (tool.toolType === 'host_tool') {
     if (!tool.host || !tool.target) return 'not_installed'
-    if (!hostTargetNeedsVersion(tool.host, tool.target)) return checkHostToolAt(tool)
+    if (!hostTargetNeedsVersion(tool.host, tool.target)) return checkAt(tool, catalog)
     const versions = appVersionsFor(tool, detectedApps)
     if (versions.length === 0) return 'not_installed'
-    const statuses = versions.map((v) => checkHostToolAt(tool, v.path))
+    const statuses = versions.map((v) => checkAt(tool, catalog, v.path))
     if (statuses.some((s) => s === 'update_available')) return 'update_available'
     return statuses.some((s) => s === 'installed') ? 'installed' : 'not_installed'
   }
@@ -153,7 +172,7 @@ export function checkInstallStatus(
   // ── OS tools with absolute paths ──────────────────────────────────────────
   if (detection.absolutePath) {
     // Ledger fast path
-    const fromLedger = checkViaLedger(tool.id, tool.version, '')
+    const fromLedger = checkViaLedger(tool)
     if (fromLedger !== null) return fromLedger
 
     const absPath =
@@ -165,28 +184,17 @@ export function checkInstallStatus(
   }
 
   // ── Figma plugins — only known through the ledger (Figma has no detectable install) ──
-  if (tool.toolType === 'figma_plugin') return checkViaLedger(tool.id, tool.version, '') ?? 'not_installed'
+  if (tool.toolType === 'figma_plugin') return checkViaLedger(tool) ?? 'not_installed'
 
   // ── Custom detection (e.g. os_tool with bat/sh installer) — only known through the ledger ──
   if (!detection.relativePath) {
-    if (detection.method === 'custom') return checkViaLedger(tool.id, tool.version, '') ?? 'not_installed'
+    if (detection.method === 'custom') return checkViaLedger(tool) ?? 'not_installed'
     return 'not_installed'
   }
 
-  // ── CEP extensions ────────────────────────────────────────────────────────
-  if (tool.toolType === 'cep_extension') {
-    // Ledger fast path
-    const fromLedger = checkViaLedger(tool.id, tool.version, '')
-    if (fromLedger !== null) return fromLedger
-
-    const cepDir =
-      process.platform === 'win32'
-        ? join(homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions')
-        : join(homedir(), 'Library', 'Application Support', 'Adobe', 'CEP', 'extensions')
-    const cepPath = join(cepDir, detection.relativePath)
-    if (!existsSync(cepPath)) return 'not_installed'
-    return checkForUpdate(cepPath, tool, catalog)
-  }
+  // ── User-level targets (CEP extensions): no host version to choose ────────
+  const ht = toolHostTarget(tool)
+  if (ht && !hostTargetNeedsVersion(ht.hostId, ht.target)) return checkAt(tool, catalog)
 
   // ── App-specific tools (check all detected host versions) ─────────────────
   const appVersions = appVersionsFor(tool, detectedApps)
@@ -198,44 +206,34 @@ export function checkInstallStatus(
   return 'not_installed'
 }
 
-/** Status of a host_tool at one host version (appPath omitted for user-level targets). */
-function checkHostToolAt(tool: ToolManifest, appPath?: string): InstallStatus {
-  const fromLedger = checkViaLedger(tool.id, tool.version, hostVersionLabel(appPath))
+/**
+ * Status of a tool at one host install (`appPath` omitted for user-level targets).
+ * The folders come from the same resolver install and uninstall use, whatever the manifest's
+ * `toolType` or `host`/`target` form.
+ */
+function checkAt(tool: ToolManifest, catalog?: Catalog, appPath?: string): InstallStatus {
+  const ht = toolHostTarget(tool)
+  if (!ht) return 'not_installed'
+  const dirs = hostToolDirs(ht.hostId, ht.target, appPath || undefined)
   const rel = tool.installDetection.relativePath
-  const dir = tool.host && tool.target ? resolveHostToolDir(tool.host, tool.target, appPath) : null
-  const onDisk = !!rel && !!dir && existsSync(join(dir, rel))
-  if (fromLedger !== null) return onDisk || !rel || !dir || tool.installDetection.method === 'custom' ? fromLedger : 'not_installed'
-  return onDisk ? 'installed' : 'not_installed'
-}
+  const onDisk = rel ? dirs.map((d) => join(d, rel)).find((p) => existsSync(p)) : undefined
 
-export function checkToolInAppVersion(
-  tool: ToolManifest,
-  appPath: string,
-  catalog?: Catalog
-): InstallStatus {
-  if (tool.toolType === 'host_tool') return checkHostToolAt(tool, appPath)
-  const relPath = tool.installDetection.relativePath
-  if (!relPath) return 'not_installed'
-
-  // Ledger fast path (uses host version = the year/version label, not the path)
-  const versionLabel = appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? appPath
-  const candidates = getDetectionPathsForVersion(tool, appPath)
-  const fromLedger = checkViaLedger(tool.id, tool.version, versionLabel)
+  const fromLedger = checkViaLedger(tool, { hostId: ht.hostId, dirs })
   if (fromLedger !== null) {
+    if (fromLedger === 'not_installed') return fromLedger
     // The ledger only proves we copied once; the file must still be on disk (the Scripts folder itself always exists).
-    if (fromLedger !== 'not_installed' && candidates.length > 0 && !candidates.some((p) => existsSync(p))) {
-      return 'not_installed'
-    }
+    if (rel && dirs.length > 0 && !onDisk && tool.installDetection.method !== 'custom') return 'not_installed'
     return fromLedger
   }
 
-  const installedPath = candidates.find((p) => existsSync(p))
-  if (!installedPath) return 'not_installed'
+  if (!rel || !onDisk) return 'not_installed'
+  if (tool.toolType === 'host_tool') return 'installed'
 
+  // Installs from before the ledger: compare against the source the old way.
   // Houdini: version comparison via installed manifest
-  if (tool.toolType === 'houdini_package') {
+  if (tool.toolType === 'houdini_package' && appPath) {
     try {
-      const installedManifest = join(appPath, 'packages', tool.folderName || tool.id, 'tool.manifest.json')
+      const installedManifest = join(dirs[0] ?? join(appPath, 'packages'), tool.folderName || tool.id, 'tool.manifest.json')
       const installed = JSON.parse(readFileSync(installedManifest, 'utf8')) as { version?: string }
       const sourceDir = catalog ? resolveSourcePath(tool, catalog) : null
       const source = sourceDir
@@ -247,8 +245,15 @@ export function checkToolInAppVersion(
     } catch { /* fall through */ }
     return 'installed'
   }
+  return checkForUpdate(onDisk, tool, catalog)
+}
 
-  return checkForUpdate(installedPath, tool, catalog)
+export function checkToolInAppVersion(
+  tool: ToolManifest,
+  appPath: string,
+  catalog?: Catalog
+): InstallStatus {
+  return checkAt(tool, catalog, appPath)
 }
 
 export function checkPerVersionStatus(
@@ -264,70 +269,13 @@ export function checkPerVersionStatus(
   return result
 }
 
-// ─── Path resolution helpers (used by install-detector + tool-uninstaller) ───
-
-function aeDir(appPath: string, ...subPath: string[]): string {
-  return process.platform === 'win32'
-    ? join(appPath, 'Support Files', ...subPath)
-    : join(appPath, ...subPath)
-}
-
-function getC4dUserPluginPaths(appPath: string): string[] {
-  const appName = basename(appPath)
-  const maxonDir = process.platform === 'win32'
-    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
-    : join(homedir(), 'Library', 'Preferences', 'Maxon')
-  if (!existsSync(maxonDir)) return []
-  try {
-    return readdirSync(maxonDir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name.startsWith(appName))
-      .flatMap((e) => {
-        const paths: string[] = []
-        const pp = join(maxonDir, e.name, 'prefs', 'plugins')
-        const dp = join(maxonDir, e.name, 'plugins')
-        if (existsSync(pp)) paths.push(pp)
-        if (existsSync(dp)) paths.push(dp)
-        return paths
-      })
-  } catch { return [] }
-}
-
-function getC4dUserScriptPaths(appPath: string): string[] {
-  const appName = basename(appPath)
-  const maxonDir = process.platform === 'win32'
-    ? join(homedir(), 'AppData', 'Roaming', 'Maxon')
-    : join(homedir(), 'Library', 'Preferences', 'Maxon')
-  if (!existsSync(maxonDir)) return []
-  try {
-    return readdirSync(maxonDir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name.startsWith(appName))
-      .map((e) => join(maxonDir, e.name, 'library', 'scripts'))
-      .filter((p) => existsSync(p))
-  } catch { return [] }
-}
-
+/**
+ * Where an installed copy of `tool` would be for one host install: the detection file inside
+ * each folder the resolver knows (the install folder, then alternates such as `app-*` targets).
+ */
 export function getDetectionPathsForVersion(tool: ToolManifest, appPath: string): string[] {
-  const relPath = tool.installDetection.relativePath!
-  switch (tool.toolType) {
-    case 'jsx_script':
-      return tool.isScriptUIPanel
-        ? [join(aeDir(appPath, 'Scripts'), 'ScriptUI Panels', relPath)]
-        : [join(aeDir(appPath, 'Scripts'), relPath)]
-    case 'ae_template':
-      return [join(aeDir(appPath, 'Scripts'), relPath)]
-    case 'ae_plugin':
-      return [join(aeDir(appPath, 'Plug-ins'), relPath)]
-    case 'c4d_plugin':
-      return [join(appPath, 'plugins', relPath), ...getC4dUserPluginPaths(appPath).map((p) => join(p, relPath))]
-    case 'c4d_script':
-      return getC4dUserScriptPaths(appPath).map((p) => join(p, relPath))
-    case 'houdini_package':
-      return [join(appPath, 'packages', relPath)]
-    case 'host_tool': {
-      const dir = tool.host && tool.target ? resolveHostToolDir(tool.host, tool.target, appPath || undefined) : null
-      return dir ? [join(dir, relPath)] : []
-    }
-    default:
-      return []
-  }
+  const rel = tool.installDetection.relativePath
+  const ht = toolHostTarget(tool)
+  if (!rel || !ht || ht.hostId === 'os' || ht.hostId === 'figma') return []
+  return hostToolDirs(ht.hostId, ht.target, appPath || undefined).map((d) => join(d, rel))
 }

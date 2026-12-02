@@ -11,7 +11,6 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { isAbsolute, join, normalize, resolve, sep } from 'path'
-import { homedir } from 'os'
 import type { HubSettings } from '../../shared/settings-types'
 import type { ToolKind } from '../../shared/tool-kinds'
 import { setCustomKinds } from '../../shared/tool-kinds'
@@ -34,39 +33,18 @@ import {
   type PlatformKey,
 } from '../../shared/host-defs'
 import type { HostAdapter, HostInstall } from './types'
-import { appData, isWin, macSupport, programFiles, withOverride } from './util'
+import { isWin, withOverride } from './util'
+import { baseVars, expandHostPath } from './host-paths'
 import { getBuiltinAdapters, setCustomAdapters } from './registry'
+import { dangerousTargetError } from './dangerous-paths'
 
 export const HOSTS_DIR = 'hosts'
 const MAX_FILE_BYTES = 256 * 1024
 
 // ─── Path templates ──────────────────────────────────────────────────────────
 
-type Vars = Record<string, string>
-
-function baseVars(): Vars {
-  const home = homedir()
-  return {
-    home,
-    documents: join(home, 'Documents'),
-    appData: isWin ? appData() : macSupport(),
-    programFiles: isWin ? programFiles()[0] : '/Applications',
-  }
-}
-
-/** Expand `{var}` and a leading `~`. Returns null if a variable has no value. */
-export function expandHostPath(tpl: string, extra: Vars = {}): string | null {
-  const vars = { ...baseVars(), ...extra }
-  let missing = false
-  let out = tpl.replace(/\{(\w+)\}/g, (_, k: string) => {
-    const v = vars[k]
-    if (!v) missing = true
-    return v ?? ''
-  })
-  if (missing) return null
-  if (out === '~' || out.startsWith('~/') || out.startsWith('~\\')) out = join(vars.home, out.slice(1))
-  return normalize(out)
-}
+// Template expansion lives in host-paths.ts so built-in host defs can share it.
+export { expandHostPath }
 
 /** Relative path of `abs` inside `base` (forward slashes), '' when equal, null when outside. */
 function relativeInside(abs: string, base: string): string | null {
@@ -236,6 +214,11 @@ export function loadCustomHosts(locations: InternalLocation[]): HostLoadResult {
           issues.push({ file, origin: loc.origin, errors })
           continue
         }
+        const unsafe = dangerousTargetError(def)
+        if (unsafe) {
+          issues.push({ file, origin: loc.origin, errors: [unsafe] })
+          continue
+        }
         const prior = seen.get(def.id)
         if (prior) {
           issues.push({ file, origin: loc.origin, errors: [`Host "${def.id}" is already defined in ${prior}; this copy is ignored.`] })
@@ -290,6 +273,8 @@ export function saveHostDef(
 ): HostSaveResult {
   const { def, errors } = validateHostDef(raw)
   if (!def) return { ok: false, errors }
+  const unsafe = dangerousTargetError(def)
+  if (unsafe) return { ok: false, errors: [unsafe] }
   const locs = hostLocations(settings, userDataDir).filter((l) => l.trusted)
   if (!locs.some((l) => resolve(l.dir) === resolve(dir))) return { ok: false, errors: ['That save location is not available.'] }
 

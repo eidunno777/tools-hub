@@ -1,7 +1,18 @@
 import { readdirSync, existsSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
-import type { HostAdapter, HostInstall } from './types'
+import type { HostDef } from '../../shared/host-defs'
+import type { HostInstall } from './types'
+import { defineBuiltinHost } from './builtin'
+
+/** For Houdini, `{installPath}` is the user pref dir (e.g. Documents/houdini21.0), where packages are read from. */
+export const HOUDINI_DEF: HostDef = {
+  id: 'houdini',
+  displayName: 'Houdini',
+  targets: {
+    packages: { path: '{installPath}/packages' },
+  },
+}
 
 function detectHoudiniInstalls(): HostInstall[] {
   const home = homedir()
@@ -32,10 +43,7 @@ function detectHoudiniInstalls(): HostInstall[] {
   return found.sort((a, b) => parseFloat(b.version) - parseFloat(a.version))
 }
 
-export const HoudiniAdapter: HostAdapter = {
-  id: 'houdini',
-  displayName: 'Houdini',
-
+export const HoudiniAdapter = defineBuiltinHost(HOUDINI_DEF, {
   async detect(overrides = {}): Promise<HostInstall[]> {
     if (overrides['houdini']) {
       const p = overrides['houdini']
@@ -46,14 +54,4 @@ export const HoudiniAdapter: HostAdapter = {
     }
     return detectHoudiniInstalls()
   },
-
-  resolveTarget(target: string, install: HostInstall): string | null {
-    const prefsPath = install.prefsPath ?? install.installPath
-    switch (target) {
-      case 'packages':
-        return join(prefsPath, 'packages')
-      default:
-        return null
-    }
-  },
-}
+})

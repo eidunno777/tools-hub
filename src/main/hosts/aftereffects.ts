@@ -1,21 +1,22 @@
 import { readdirSync, existsSync } from 'fs'
 import { join } from 'path'
-import { homedir } from 'os'
-import { exec } from 'child_process'
-import type { HostAdapter, HostInstall } from './types'
+import type { HostDef } from '../../shared/host-defs'
+import type { HostInstall } from './types'
+import { defineBuiltinHost } from './builtin'
+import { enableCepDebugMode } from './cep'
 
-const CSXS_VERSIONS = ['12', '11', '10', '9']
-
-function aeDir(installPath: string, ...sub: string[]): string {
-  return process.platform === 'win32'
-    ? join(installPath, 'Support Files', ...sub)
-    : join(installPath, ...sub)
-}
-
-function cepDir(): string {
-  return process.platform === 'win32'
-    ? join(homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions')
-    : join(homedir(), 'Library', 'Application Support', 'Adobe', 'CEP', 'extensions')
+export const AE_DEF: HostDef = {
+  id: 'aftereffects',
+  displayName: 'After Effects',
+  targets: {
+    scripts: { path: { windows: '{installPath}/Support Files/Scripts', mac: '{installPath}/Scripts' } },
+    scriptui: { path: { windows: '{installPath}/Support Files/Scripts/ScriptUI Panels', mac: '{installPath}/Scripts/ScriptUI Panels' } },
+    presets: { path: { windows: '{installPath}/Support Files/User Presets', mac: '{installPath}/User Presets' } },
+    templates: { path: { windows: '{installPath}/Support Files/Scripts', mac: '{installPath}/Scripts' } },
+    plugins: { path: { windows: '{installPath}/Support Files/Plug-ins', mac: '{installPath}/Plug-ins' } },
+    // CEP panels are per-user and shared by every Adobe app; no version needed.
+    cep: { path: '{appData}/Adobe/CEP/extensions' },
+  },
 }
 
 function scanInstalls(base: string): HostInstall[] {
@@ -36,27 +37,7 @@ function scanInstalls(base: string): HostInstall[] {
   }
 }
 
-async function enableCepDebugMode(): Promise<void> {
-  for (const v of CSXS_VERSIONS) {
-    if (process.platform === 'win32') {
-      await new Promise<void>((resolve) => {
-        exec(
-          `reg add "HKCU\\Software\\Adobe\\CSXS.${v}" /v PlayerDebugMode /t REG_SZ /d 1 /f`,
-          () => resolve()
-        )
-      })
-    } else {
-      await new Promise<void>((resolve) => {
-        exec(`defaults write com.adobe.CSXS.${v} PlayerDebugMode 1`, () => resolve())
-      })
-    }
-  }
-}
-
-export const AfterEffectsAdapter: HostAdapter = {
-  id: 'aftereffects',
-  displayName: 'After Effects',
-
+export const AfterEffectsAdapter = defineBuiltinHost(AE_DEF, {
   async detect(overrides = {}): Promise<HostInstall[]> {
     if (overrides['aftereffects']) {
       const p = overrides['aftereffects']
@@ -65,35 +46,11 @@ export const AfterEffectsAdapter: HostAdapter = {
         return [{ version: m ? m[1] : 'Custom', installPath: p }]
       }
     }
-    const base =
-      process.platform === 'win32'
-        ? 'C:\\Program Files\\Adobe'
-        : '/Applications'
+    const base = process.platform === 'win32' ? 'C:\\Program Files\\Adobe' : '/Applications'
     return scanInstalls(base)
   },
 
-  resolveTarget(target: string, install: HostInstall): string | null {
-    switch (target) {
-      case 'scripts':
-        return aeDir(install.installPath, 'Scripts')
-      case 'scriptui':
-        return join(aeDir(install.installPath, 'Scripts'), 'ScriptUI Panels')
-      case 'presets':
-        return aeDir(install.installPath, 'User Presets')
-      case 'templates':
-        return aeDir(install.installPath, 'Scripts')
-      case 'plugins':
-        return aeDir(install.installPath, 'Plug-ins')
-      case 'cep':
-        return cepDir()
-      default:
-        return null
-    }
-  },
-
   async postInstall(target: string): Promise<void> {
-    if (target === 'cep') {
-      await enableCepDebugMode()
-    }
+    if (target === 'cep') await enableCepDebugMode()
   },
-}
+})

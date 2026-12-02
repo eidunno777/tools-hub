@@ -56,7 +56,7 @@ describe('JSON-RPC', () => {
     const res = await handleRpc(deps(), { id: 2, method: 'tools/list' })
     const names = ((res?.result as any).tools as Array<{ name: string }>).map((t) => t.name)
     expect(names).toEqual(MCP_TOOLS.map((t) => t.name))
-    expect(names).toEqual(expect.arrayContaining(['get_spec', 'list_hosts', 'list_tools', 'create_tool', 'get_tool', 'update_tool', 'validate_tool', 'dev_install', 'publish_tool']))
+    expect(names).toEqual(expect.arrayContaining(['get_spec', 'list_hosts', 'list_tools', 'create_tool', 'get_tool', 'update_tool', 'validate_tool', 'dev_install', 'publish_tool', 'read_file', 'get_install_status', 'test_tool', 'revert_tool']))
   })
 
   it('returns null for notifications and an error for unknown methods', async () => {
@@ -250,6 +250,242 @@ describe('tools', () => {
 
   it('validate_tool errors for an unknown tool', async () => {
     expect((await callTool(deps(), 'validate_tool', { toolId: 'ghost' })).isError).toBe(true)
+  })
+
+  describe('authoring helpers', () => {
+    const mk = async (kindKey: string, name: string): Promise<{ toolId: string; toolDir: string }> =>
+      parse(await callTool(deps(), 'create_tool', { kindKey, name }))
+
+    it('list_hosts surfaces notes and docs for hosts and kinds', async () => {
+      const { hosts } = parse(await callTool(deps(), 'list_hosts', {}))
+      const ae = hosts.find((h: any) => h.id === 'aftereffects')
+      expect(ae.notes).toContain('ES3')
+      expect(ae.docs.length).toBeGreaterThan(0)
+      expect(ae.docs.every((d: string) => /^https?:\/\//.test(d))).toBe(true)
+      expect(ae.kinds[0].notes).toEqual(expect.any(String))
+      for (const h of hosts.filter((x: any) => !x.custom)) expect(h.notes, h.id).toBeTruthy()
+    })
+
+    it('list_tools reports host, kind and install state', async () => {
+      const t = await mk('ae-script', 'Listed')
+      const offline = parse(await callTool(deps(), 'list_tools', {})).find((x: any) => x.id === t.toolId)
+      expect(offline.host).toBe('aftereffects')
+      expect(offline.kind).toBe('ae-script')
+      expect(offline.installState).toContain('not running')
+
+      const live: McpDeps = {
+        userDataDir: userData,
+        bridge: { call: async () => [{ toolId: t.toolId, state: 'installed', installedVersion: '1.0.0', updateAvailable: true, linked: true }] },
+      }
+      const online = parse(await callTool(live, 'list_tools', {})).find((x: any) => x.id === t.toolId)
+      expect(online).toMatchObject({ installState: 'installed', installedVersion: '1.0.0', updateAvailable: true, linked: true })
+    })
+
+    it('get_install_status asks the running app', async () => {
+      const res = await callTool(deps(), 'get_install_status', { toolId: 'abc' })
+      expect(res.isError).toBeUndefined()
+      expect(calls).toEqual([{ method: 'get_install_status', params: { toolId: 'abc' } }])
+      const live: McpDeps = { userDataDir: userData, bridge: { call: async () => [{ toolId: 'abc', state: 'not_installed' }] } }
+      expect(parse(await callTool(live, 'get_install_status', { toolId: 'abc' })).state).toBe('not_installed')
+      expect((await callTool(deps(), 'get_install_status', {})).isError).toBe(true)
+    })
+
+    it('read_file reads inside the tool, in ranges, and refuses to leave it', async () => {
+      const t = await mk('ae-script', 'Reader')
+      writeFileSync(join(t.toolDir, 'big.txt'), 'abcdefghij')
+      writeFileSync(join(t.toolDir, 'blob.bin'), Buffer.from([1, 0, 2]))
+      writeFileSync(join(workspace, 'secret.txt'), 'nope')
+
+      const whole = parse(await callTool(deps(), 'read_file', { toolId: t.toolId, path: 'big.txt' }))
+      expect(whole).toMatchObject({ content: 'abcdefghij', size: 10, truncated: false })
+      const part = parse(await callTool(deps(), 'read_file', { toolId: t.toolId, path: 'big.txt', offset: 2, maxBytes: 3 }))
+      expect(part).toMatchObject({ content: 'cde', truncated: true })
+      expect(parse(await callTool(deps(), 'read_file', { toolId: t.toolId, path: 'blob.bin' })).binary).toBe(true)
+
+      for (const bad of ['../secret.txt', '..\\secret.txt', '/etc/passwd', 'nope.txt', '.']) {
+        expect((await callTool(deps(), 'read_file', { toolId: t.toolId, path: bad })).isError, bad).toBe(true)
+      }
+      expect((await callTool(deps(), 'read_file', { toolId: 'ghost', path: 'x' })).isError).toBe(true)
+    })
+
+    it('read_file will not return files the hub never stores', async () => {
+      const t = await mk('ae-script', 'Secrets')
+      writeFileSync(join(t.toolDir, '.env'), 'KEY=1')
+      const res = await callTool(deps(), 'read_file', { toolId: t.toolId, path: '.env' })
+      expect(res.isError).toBe(true)
+      expect(res.content[0].text).not.toContain('KEY=1')
+    })
+
+    it('get_tool paths filter narrows the files returned', async () => {
+      const t = await mk('ae-script', 'Filtered')
+      for (const [p, c] of [['lib/a.jsx', '// a'], ['lib/deep/b.jsx', '// b'], ['notes.txt', 'n']]) {
+        mkdirSync(join(t.toolDir, ...p.split('/').slice(0, -1)), { recursive: true })
+        writeFileSync(join(t.toolDir, ...p.split('/')), c)
+      }
+      const paths = async (p: string[]): Promise<string[]> =>
+        parse(await callTool(deps(), 'get_tool', { toolId: t.toolId, paths: p })).files.map((f: any) => f.path).sort()
+      expect(await paths(['notes.txt'])).toEqual(['notes.txt'])
+      expect(await paths(['lib/'])).toEqual(['lib/a.jsx', 'lib/deep/b.jsx'])
+      expect(await paths(['lib/*.jsx'])).toEqual(['lib/a.jsx'])
+      expect(await paths(['**/*.jsx'])).toEqual(expect.arrayContaining(['lib/a.jsx', 'lib/deep/b.jsx']))
+      const out = parse(await callTool(deps(), 'get_tool', { toolId: t.toolId, paths: ['notes.txt'] }))
+      expect(out.allPaths).toEqual(expect.arrayContaining(['lib/a.jsx', 'notes.txt', 'tool.manifest.json']))
+      expect((await callTool(deps(), 'get_tool', { toolId: t.toolId, paths: [''] })).isError).toBe(true)
+    })
+
+    describe('update_tool patches', () => {
+      const patch = (toolId: string, patches: unknown[], extra: Record<string, unknown> = {}) =>
+        callTool(deps(), 'update_tool', { toolId, patches, ...extra })
+
+      it('replaces the one matching occurrence', async () => {
+        const t = await mk('ae-script', 'Patched')
+        const file = join(t.toolDir, 'patched.jsx')
+        writeFileSync(file, 'var a = 1;\nvar b = 2;\n')
+        const res = parse(await patch(t.toolId, [{ path: 'patched.jsx', find: 'var b = 2;', replace: 'var b = 3;' }]))
+        expect(res.changed).toBe(1)
+        expect(readFileSync(file, 'utf-8')).toBe('var a = 1;\nvar b = 3;\n')
+      })
+
+      it('fails and changes nothing when find is missing or ambiguous', async () => {
+        const t = await mk('ae-script', 'Strict')
+        const file = join(t.toolDir, 'strict.jsx')
+        writeFileSync(file, 'x = 1;\nx = 1;\n')
+        const missing = await patch(t.toolId, [{ path: 'strict.jsx', find: 'zzz', replace: 'y' }])
+        expect(missing.isError).toBe(true)
+        expect(missing.content[0].text).toContain('not found')
+        const ambiguous = await patch(t.toolId, [{ path: 'strict.jsx', find: 'x = 1;', replace: 'x = 2;' }])
+        expect(ambiguous.isError).toBe(true)
+        expect(ambiguous.content[0].text).toContain('2 places')
+        // A later bad patch must not leave an earlier good one applied.
+        const mixed = await patch(t.toolId, [
+          { path: 'strict.jsx', find: 'x = 1;\nx = 1;', replace: 'x = 5;' },
+          { path: 'strict.jsx', find: 'nope', replace: '' },
+        ])
+        expect(mixed.isError).toBe(true)
+        expect(readFileSync(file, 'utf-8')).toBe('x = 1;\nx = 1;\n')
+      })
+
+      it('validates the patch shape, the file and the path', async () => {
+        const t = await mk('ae-script', 'Shape')
+        for (const bad of [
+          [{ path: 'shape.jsx', find: 'a' }],
+          [{ path: 'shape.jsx', find: '', replace: 'a' }],
+          [{ path: 'missing.jsx', find: 'a', replace: 'b' }],
+          [{ path: '../evil.txt', find: 'a', replace: 'b' }],
+          [{ path: 'tool.manifest.json', find: 'a', replace: 'b' }],
+        ]) {
+          expect((await patch(t.toolId, bad)).isError, JSON.stringify(bad)).toBe(true)
+        }
+      })
+
+      it('matches LF patches against CRLF files and keeps CRLF', async () => {
+        const t = await mk('ae-script', 'Crlf')
+        const file = join(t.toolDir, 'crlf.jsx')
+        writeFileSync(file, 'var a = 1;\r\nvar b = 2;\r\n')
+        expect((await patch(t.toolId, [{ path: 'crlf.jsx', find: 'var a = 1;\nvar b = 2;', replace: 'var a = 1;\nvar c = 3;' }])).isError).toBeUndefined()
+        expect(readFileSync(file, 'utf-8')).toBe('var a = 1;\r\nvar c = 3;\r\n')
+      })
+
+      it('can be combined with files and manifest, and chains on the same file', async () => {
+        const t = await mk('ae-script', 'Combo')
+        const res = parse(
+          await patch(
+            t.toolId,
+            [{ path: 'combo.jsx', find: 'ONE', replace: 'TWO' }, { path: 'combo.jsx', find: 'TWO', replace: 'THREE' }],
+            { files: [{ path: 'combo.jsx', content: '// ONE\n' }], manifest: { description: 'Combined' } }
+          )
+        )
+        expect(res.valid).toBe(true)
+        expect(readFileSync(join(t.toolDir, 'combo.jsx'), 'utf-8')).toBe('// THREE\n')
+        expect(JSON.parse(readFileSync(join(t.toolDir, 'tool.manifest.json'), 'utf-8')).description).toBe('Combined')
+      })
+    })
+
+    describe('snapshots and revert_tool', () => {
+      it('update_tool snapshots first and revert_tool undoes it, and can redo', async () => {
+        const t = await mk('ae-script', 'Undoable')
+        const file = join(t.toolDir, 'undoable.jsx')
+        const original = readFileSync(file, 'utf-8')
+        const upd = parse(await callTool(deps(), 'update_tool', { toolId: t.toolId, files: [{ path: 'undoable.jsx', content: '// v2\n' }, { path: 'extra.jsx', content: '// new\n' }] }))
+        expect(upd.snapshot.id).toEqual(expect.any(String))
+        expect(existsSync(join(userData, 'snapshots', t.toolId))).toBe(true)
+
+        const list = parse(await callTool(deps(), 'revert_tool', { toolId: t.toolId, list: true }))
+        expect(list.snapshots).toHaveLength(1)
+        expect(readFileSync(file, 'utf-8')).toBe('// v2\n')
+
+        const rev = parse(await callTool(deps(), 'revert_tool', { toolId: t.toolId }))
+        expect(rev.valid).toBe(true)
+        expect(readFileSync(file, 'utf-8')).toBe(original)
+        expect(existsSync(join(t.toolDir, 'extra.jsx'))).toBe(false)
+
+        parse(await callTool(deps(), 'revert_tool', { toolId: t.toolId }))
+        expect(readFileSync(file, 'utf-8')).toBe('// v2\n')
+        expect(existsSync(join(t.toolDir, 'extra.jsx'))).toBe(true)
+      })
+
+      it('does not snapshot when an update writes nothing, and caps history at 5', async () => {
+        const t = await mk('ae-script', 'Capped')
+        const file = join(t.toolDir, 'capped.jsx')
+        const same = parse(await callTool(deps(), 'update_tool', { toolId: t.toolId, files: [{ path: 'capped.jsx', content: readFileSync(file, 'utf-8') }] }))
+        expect(same.changed).toBe(0)
+        expect(same.snapshot).toBeUndefined()
+        for (let i = 0; i < 7; i++) await callTool(deps(), 'update_tool', { toolId: t.toolId, files: [{ path: 'capped.jsx', content: `// v${i}\n` }] })
+        expect(parse(await callTool(deps(), 'revert_tool', { toolId: t.toolId, list: true })).snapshots).toHaveLength(5)
+      })
+
+      it('failed updates leave no snapshot and revert reports nothing to undo', async () => {
+        const t = await mk('ae-script', 'Fresh')
+        await callTool(deps(), 'update_tool', { toolId: t.toolId, patches: [{ path: 'fresh.jsx', find: 'zzz', replace: 'y' }] })
+        const res = await callTool(deps(), 'revert_tool', { toolId: t.toolId })
+        expect(res.isError).toBe(true)
+        expect((await callTool(deps(), 'revert_tool', { toolId: 'ghost' })).isError).toBe(true)
+      })
+    })
+
+    describe('payload validation in validate_tool and update_tool', () => {
+      it('reports ES3-incompatible syntax in .jsx as errors', async () => {
+        const t = await mk('ae-script', 'Modern')
+        writeFileSync(join(t.toolDir, 'modern.jsx'), 'let x = 1;\nvar f = () => x;\n')
+        const v = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+        expect(v.valid).toBe(false)
+        expect(v.errors.join('\n')).toContain('modern.jsx:1')
+        expect(v.errors.join('\n')).toContain('Arrow functions')
+      })
+
+      it('update_tool returns the same lint result', async () => {
+        const t = await mk('ae-script', 'Lintable')
+        const res = parse(await callTool(deps(), 'update_tool', { toolId: t.toolId, files: [{ path: 'lintable.jsx', content: 'var s = `x`;\n' }] }))
+        expect(res.valid).toBe(false)
+        expect(res.errors.join('\n')).toContain('Template strings')
+      })
+
+      it('warns, rather than fails, for const and ES5 methods', async () => {
+        const t = await mk('ae-script', 'Soft')
+        writeFileSync(join(t.toolDir, 'soft.jsx'), 'const a = [1];\na.map(function (x) { return x; });\n')
+        const v = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+        expect(v.valid).toBe(true)
+        expect(v.warnings.length).toBeGreaterThanOrEqual(2)
+      })
+
+      it('warns while a Cinema 4D plugin keeps the template plugin id', async () => {
+        const t = await mk('c4d-plugin', 'Placeholder')
+        const v = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+        expect(v.warnings.join('\n')).toContain('1000001')
+        expect(v.warnings.join('\n')).toContain('Plugin Cafe')
+        const file = join(t.toolDir, 'placeholder.pyp')
+        writeFileSync(file, readFileSync(file, 'utf-8').replace('1000001', '1065432'))
+        expect(parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId })).warnings.join('\n')).not.toContain('1000001')
+      })
+    })
+
+    it('test_tool explains when the tool cannot be run headless', async () => {
+      const t = await mk('ae-script', 'Untestable')
+      const res = parse(await callTool(deps(), 'test_tool', { toolId: t.toolId }))
+      expect(res.available).toBe(false)
+      expect(res.message).toEqual(expect.any(String))
+      expect((await callTool(deps(), 'test_tool', { toolId: 'ghost' })).isError).toBe(true)
+    })
   })
 
   it('dev_install and publish_tool are relayed through the bridge', async () => {

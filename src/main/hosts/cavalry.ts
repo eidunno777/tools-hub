@@ -1,8 +1,22 @@
-import { join } from 'path'
-import type { HostAdapter, HostInstall } from './types'
-import { appData, isWin, macSupport, programFiles, scanInstalls, withOverride } from './util'
+import type { HostDef } from '../../shared/host-defs'
+import { isWin, programFiles, scanInstalls, withOverride } from './util'
+import { defineBuiltinHost } from './builtin'
 
-function scan(): HostInstall[] {
+/**
+ * User folder (per Cavalry docs, "Scripts menu"): `%APPDATA%\Cavalry\Scripts`
+ * on Windows, `~/Library/Application Support/Cavalry/Scripts` on macOS.
+ * Scripts are `.js` / `.jsc`; the menu hot-loads them (no restart).
+ */
+export const CAVALRY_DEF: HostDef = {
+  id: 'cavalry',
+  displayName: 'Cavalry',
+  targets: {
+    scripts: { path: '{appData}/Cavalry/Scripts' },
+    'user-data': { path: '{appData}/Cavalry' },
+  },
+}
+
+function scan() {
   const bases = isWin ? programFiles() : ['/Applications']
   return scanInstalls(bases, /^Cavalry/i, /(\d+\.\d+(?:\.\d+)?)/).map((i) => ({
     ...i,
@@ -10,27 +24,8 @@ function scan(): HostInstall[] {
   }))
 }
 
-function userDir(): string {
-  return isWin ? join(appData(), 'Cavalry') : join(macSupport(), 'Cavalry')
-}
-
-/** NOTE: user-data paths follow Cavalry's documented per-user folder; verify on your install. */
-export const CavalryAdapter: HostAdapter = {
-  id: 'cavalry',
-  displayName: 'Cavalry',
-
+export const CavalryAdapter = defineBuiltinHost(CAVALRY_DEF, {
   async detect(overrides = {}) {
     return withOverride('cavalry', overrides, scan)
   },
-
-  resolveTarget(target) {
-    switch (target) {
-      case 'scripts':
-        return join(userDir(), 'Scripts')
-      case 'user-data':
-        return userDir()
-      default:
-        return null
-    }
-  },
-}
+})

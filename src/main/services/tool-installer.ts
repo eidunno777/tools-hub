@@ -1,10 +1,12 @@
-import { mkdirSync, copyFileSync, readdirSync, existsSync, statSync } from 'fs'
-import { join, basename, sep } from 'path'
+import { copyFileSync, readdirSync, existsSync, statSync } from 'fs'
+import { join, basename } from 'path'
 import { app, BrowserWindow } from 'electron'
-import AdmZip from 'adm-zip'
+import { extractZipSafe } from './safe-unzip'
 import { HubConfig } from '../../shared/hub.config'
 import { upsertLedgerEntry } from './install-ledger'
-import { toolTypeToHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel } from '../hosts/registry'
+import { toolHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel, runHostPostInstall } from '../hosts/registry'
+import { collectInstalledFiles, currentSourceHash, emptiedDirs, plannedDests, staleFiles } from './install-files'
+import { removeEmptyDirs, removePath } from './file-removal'
 import { installHostFiles } from './install-strategies/host-files'
 import { C4D_PREFS_MISSING } from '../hosts/c4d-paths'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
@@ -25,26 +27,53 @@ function doneMessage(link?: { linked: boolean; note?: string }): string {
   return link?.note ?? 'Installed!'
 }
 
+interface RecordArgs {
+  tool: ToolManifest
+  hostId: string
+  appPath?: string
+  /** Host folder written into ('' when the tool has none). */
+  installDir: string
+  /** Top-level files/folders the install put in `installDir`. */
+  dests: string[]
+  linked: boolean
+}
+
+/**
+ * Write the ledger entry for an install (keyed by tool + host + folder), recording the absolute
+ * files written and the source content hash, then delete files an earlier install of the same
+ * entry wrote that this version no longer ships.
+ */
+async function recordInstall(a: RecordArgs): Promise<void> {
+  const files = collectInstalledFiles(a.dests)
+  const previous = upsertLedgerEntry({
+    toolId: a.tool.id,
+    version: a.tool.version,
+    hostId: a.hostId,
+    hostVersion: hostVersionLabel(a.appPath),
+    installPath: a.installDir || undefined,
+    files,
+    contentHash: a.linked ? undefined : (currentSourceHash(a.tool, 0) ?? undefined),
+    linked: a.linked || undefined,
+  })
+
+  const stale = staleFiles(previous, files)
+  for (const f of stale) {
+    try {
+      await removePath(f)
+    } catch {
+      /* leftover file from an older version; not worth failing the install */
+    }
+  }
+  if (previous?.installPath && stale.length > 0) removeEmptyDirs(emptiedDirs(previous.installPath, stale))
+}
+
 function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
   window.webContents.send('install-progress', progress)
 }
 
 function extractZip(zipPath: string): string {
-  const zip = new AdmZip(zipPath)
   const extractDir = join(app.getPath('temp'), HubConfig.tempFolderName, 'extracted-' + Date.now())
-  mkdirSync(extractDir, { recursive: true })
-
-  // Path-traversal guard: reject any entry whose resolved path escapes extractDir
-  const extractDirNorm = extractDir + sep
-  for (const entry of zip.getEntries()) {
-    const resolved = join(extractDir, entry.entryName)
-    if (!resolved.startsWith(extractDirNorm) && resolved !== extractDir) {
-      throw new Error(`Zip path traversal attempt detected: ${entry.entryName}`)
-    }
-  }
-
-  zip.extractAllTo(extractDir, true)
-  return extractDir
+  return extractZipSafe(zipPath, extractDir)
 }
 
 function resolveLocalSource(tool: ToolManifest, catalog: Catalog): string | null {
@@ -242,14 +271,15 @@ export async function installTool(
       sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
       await installHostFiles(tool, installSource, dir)
       const hostLink = devLink ? applyLinks(hostMaps) : undefined
+      await runHostPostInstall(tool.host, tool.target, appPath)
       sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: doneMessage(hostLink) })
-      upsertLedgerEntry({
-        toolId: tool.id,
-        version: tool.version,
+      await recordInstall({
+        tool,
         hostId: tool.host,
-        hostVersion: hostVersionLabel(appPath),
-        installPath: dir,
-        linked: hostLink?.linked || undefined,
+        appPath,
+        installDir: dir,
+        dests: plannedDests(tool, dir, installSource),
+        linked: !!hostLink?.linked,
       })
       return { success: true, linked: hostLink?.linked, note: hostLink?.note }
     }
@@ -300,6 +330,11 @@ export async function installTool(
     }
 
     const link = devLink ? applyLinks(maps) : undefined
+
+    // Same post-install hook the host_tool path runs (CEP debug mode, ...).
+    const ht = toolHostTarget(tool)
+    if (ht && installDir) await runHostPostInstall(ht.hostId, ht.target, appPath)
+
     sendProgress(window, {
       toolId: tool.id,
       progress: 100,
@@ -307,17 +342,15 @@ export async function installTool(
       message: doneMessage(link)
     })
 
-    // Record the install in the ledger so subsequent update checks use
-    // version comparison instead of MD5-hashing Drive files.
-    const ht = toolTypeToHostTarget(tool.toolType)
-    const hostVersion = appPath ? (appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? '') : ''
-    upsertLedgerEntry({
-      toolId: tool.id,
-      version: tool.version,
+    // Record the install in the ledger so update checks compare versions and content hashes
+    // instead of MD5-hashing Drive files, and uninstall removes exactly what was written.
+    await recordInstall({
+      tool,
       hostId: ht?.hostId ?? 'os',
-      hostVersion,
-      installPath: installDir || undefined,
-      linked: link?.linked || undefined,
+      appPath,
+      installDir,
+      dests: plannedDests(tool, installDir, installSource),
+      linked: !!link?.linked,
     })
 
     return { success: true, linked: link?.linked, note: link?.note }

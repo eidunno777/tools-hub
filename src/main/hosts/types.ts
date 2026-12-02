@@ -12,6 +12,7 @@
  * Adding a new host means creating one file that implements this interface
  * and registering it in registry.ts. No other file needs to change.
  */
+import type { HostDef } from '../../shared/host-defs'
 
 export interface HostInstall {
   /** Version label shown in the UI, e.g. '2024', '2025', '21.0'. */
@@ -32,6 +33,9 @@ export interface HostAdapter {
   readonly id: string
   readonly displayName: string
 
+  /** Declarative description (targets as path templates). Built-in hosts expose theirs so they read like custom hosts. */
+  readonly def?: HostDef
+
   /**
    * Return all detected installations of this host on the current machine.
    * Pass a non-empty `overrides` map to substitute one or more paths
@@ -45,6 +49,13 @@ export interface HostAdapter {
    * given host installation.  Returns null when the target is unknown.
    */
   resolveTarget(target: string, install: HostInstall): string | null
+
+  /**
+   * Other folders where a tool for `target` may already live: where earlier
+   * Tools Hub versions installed it, or the explicit alternative folder.
+   * Used only to detect and uninstall, never to install.
+   */
+  legacyTargetDirs?(target: string, install: HostInstall): string[]
 
   /**
    * Optional callback run AFTER the files have been copied/installed.

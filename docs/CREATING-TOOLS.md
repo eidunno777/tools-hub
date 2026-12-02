@@ -9,6 +9,15 @@ Two ways in, both producing the same tool folder in your Workspace (see [FOR-ART
 - **New tool:** click **+ → New tool**, then **Copy prompt** and paste it into any AI. Drop a chatbot's zip back onto the window.
 - **Connected agent:** **Settings → AI Agents → Connect**. This sets up MCP and installs the `new-hub-tool` skill, so you can ask *"Make an After Effects script that…"* in any project and the agent creates, validates and installs it.
 
+What a connected agent can do beyond create/validate/install:
+
+- **Know the host.** `list_hosts` returns per-app scripting notes and doc links (e.g. ExtendScript is ES3, Blender add-on rules), so the agent writes code that loads.
+- **Read and patch.** `get_tool` (with an optional `paths` filter) and `read_file` read files; `update_tool` takes full `files` and/or `patches` (`{ path, find, replace }`, `find` must match exactly once).
+- **Check the payload.** `validate_tool` lints `.jsx` for ES3 problems (`let`, arrow functions, template strings, classes, destructuring are errors; `const`, `Array.map`/`forEach`, `JSON`, trailing commas are warnings) and syntax-checks `.py`/`.pyp` when Python is installed. A Cinema 4D plugin still using the template id `1000001` gets a warning: register a unique id at Maxon's developer site (Plugin Cafe) before sharing.
+- **Run it.** `test_tool` runs Houdini (`hython`), Blender (`--background`) and Cinema 4D (`c4dpy`) tools headless and returns output and tracebacks, or says why it cannot.
+- **Undo.** `update_tool` snapshots the tool first (last 5 kept in the app data folder under `snapshots/<id>/`). `revert_tool` restores the latest one and is itself undoable; `revert_tool` with `list: true` shows the history.
+- **Status.** `get_install_status` and `list_tools` report whether a tool is installed, where, its version and whether an update is available (needs Tools Hub running).
+
 The steps below are the manual route.
 
 ## 1. Scaffold

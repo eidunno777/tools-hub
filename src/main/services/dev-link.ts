@@ -1,5 +1,5 @@
-import { existsSync, lstatSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync } from 'fs'
-import { basename, join } from 'path'
+import { existsSync, lstatSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
+import { basename, extname, join } from 'path'
 import type { ToolManifest } from '../../shared/types'
 
 /**
@@ -8,7 +8,10 @@ import type { ToolManifest } from '../../shared/types'
  * edits show up in the host app without reinstalling.
  *
  *   directories → junction on Windows (no admin needed), symlink elsewhere
- *   single files → symlink (Windows needs Developer Mode; otherwise the copy stays)
+ *   single files → symlink; on Windows without Developer Mode (file symlinks need it)
+ *                  a small loader stub is written instead. The stub runs the workspace
+ *                  file ($.evalFile for .jsx, runpy for .py, api.load for .js), so edits
+ *                  still show up. File types with no loader stay a plain copy.
  *
  * Pure Node (no electron) so it can be unit tested.
  */
@@ -22,10 +25,12 @@ export interface LinkMapping {
 }
 
 export interface LinkOutcome {
-  /** Every mapping ended up as a link. */
+  /** Every mapping ended up as a link (or a loader stub). */
   linked: boolean
   /** Why something stayed a copy. */
   note?: string
+  /** Destinations that got a loader stub instead of a symlink. */
+  stubs?: string[]
 }
 
 export function isLink(path: string): boolean {
@@ -39,6 +44,69 @@ export function isLink(path: string): boolean {
 function kindOf(path: string): 'file' | 'dir' {
   return statSync(path).isDirectory() ? 'dir' : 'file'
 }
+
+// ─── Loader stubs ─────────────────────────────────────────────────────────────
+
+/** First-line marker of a loader stub; what makes it recognisable (and safe to delete) later. */
+export const STUB_MARKER = 'hub-dev-link:'
+
+const STUB_MAX_BYTES = 4096
+
+function lit(path: string): string {
+  // Forward slashes work in ExtendScript, Python and Cavalry on Windows and avoid escape pitfalls.
+  return JSON.stringify(path.replace(/\\/g, '/'))
+}
+
+/** The bl_info dict of a Blender add-on, copied so Blender can list an add-on whose code lives elsewhere. */
+function blInfoBlock(src: string): string {
+  try {
+    return readFileSync(src, 'utf-8').match(/^bl_info\s*=\s*\{[\s\S]*?^\}/m)?.[0] ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Text of a loader stub that runs `src` from the workspace, or null when the file type has no loader.
+ * Hosts re-read the stub's target on every launch/run, so workspace edits show up.
+ */
+export function loaderStub(src: string): string | null {
+  const head = (c: string): string => `${c} ${STUB_MARKER} ${src.replace(/[\r\n]/g, ' ')}\n`
+  switch (extname(src).toLowerCase()) {
+    case '.jsx':
+      return `${head('//')}$.evalFile(File(${lit(src)}));\n`
+    case '.py': {
+      const info = blInfoBlock(src)
+      return (
+        `${head('#')}${info ? `${info}\n` : ''}import runpy as _runpy\n` +
+        `globals().update(_runpy.run_path(${lit(src)}, run_name=__name__))\n`
+      )
+    }
+    case '.js':
+      return `${head('//')}api.load(${lit(src)});\n`
+    default:
+      return null
+  }
+}
+
+/** The workspace file a loader stub points at, or null if `path` is not one of our stubs. */
+export function readStubTarget(path: string): string | null {
+  try {
+    const st = lstatSync(path)
+    if (!st.isFile() || st.size > STUB_MAX_BYTES) return null
+    const first = readFileSync(path, 'utf-8').split(/\r?\n/, 1)[0]
+    const at = first.indexOf(STUB_MARKER)
+    return at >= 0 && /^(\/\/|#)\s*$/.test(first.slice(0, at)) ? first.slice(at + STUB_MARKER.length).trim() : null
+  } catch {
+    return null
+  }
+}
+
+export function isLinkStub(path: string): boolean {
+  return readStubTarget(path) !== null
+}
+
+// ─── Mappings ─────────────────────────────────────────────────────────────────
 
 /**
  * The installed paths that mirror a workspace tool, per tool type. Mirrors the
@@ -95,9 +163,13 @@ export function linkMappings(tool: ToolManifest, toolDir: string, installDir: st
   return out
 }
 
-/** Remove a link without touching what it points at. Returns true if one was removed. */
+/** Remove a link or loader stub without touching what it points at. Returns true if one was removed. */
 export function removeLinkIfPresent(path: string): boolean {
-  if (!isLink(path)) return false
+  if (!isLink(path)) {
+    if (!isLinkStub(path)) return false
+    rmSync(path, { force: true })
+    return true
+  }
   try {
     unlinkSync(path)
   } catch {
@@ -115,10 +187,19 @@ export function clearLinks(maps: LinkMapping[]): void {
   for (const m of maps) removeLinkIfPresent(m.dest)
 }
 
-export function applyLinks(maps: LinkMapping[]): LinkOutcome {
+export interface ApplyLinksOptions {
+  platform?: NodeJS.Platform
+  /** Override for tests (to simulate Windows without Developer Mode). */
+  symlink?: typeof symlinkSync
+}
+
+export function applyLinks(maps: LinkMapping[], opts: ApplyLinksOptions = {}): LinkOutcome {
   if (maps.length === 0) return { linked: false, note: 'Installed. If you edit this tool in the future, re-install it afterward.' }
+  const platform = opts.platform ?? process.platform
+  const link = opts.symlink ?? symlinkSync
   let note: string | undefined
   let allLinked = true
+  const stubs: string[] = []
 
   for (const m of maps) {
     const backup = `${m.dest}.hub-bak-${process.pid}`
@@ -132,7 +213,14 @@ export function applyLinks(maps: LinkMapping[]): LinkOutcome {
           movedAside = true
         }
       }
-      symlinkSync(m.src, m.dest, m.kind === 'dir' ? 'junction' : 'file')
+      try {
+        link(m.src, m.dest, m.kind === 'dir' ? 'junction' : 'file')
+      } catch (err) {
+        const stub = m.kind === 'file' && platform === 'win32' ? loaderStub(m.src) : null
+        if (!stub) throw err
+        writeFileSync(m.dest, stub)
+        stubs.push(m.dest)
+      }
       if (movedAside) rmSync(backup, { recursive: true, force: true })
     } catch (err) {
       allLinked = false
@@ -145,10 +233,12 @@ export function applyLinks(maps: LinkMapping[]): LinkOutcome {
       }
       const code = (err as NodeJS.ErrnoException).code
       note =
-        code === 'EPERM' && process.platform === 'win32' && m.kind === 'file'
+        code === 'EPERM' && platform === 'win32' && m.kind === 'file'
           ? 'Installed. If you edit this tool in the future, re-install it afterward (or enable Windows Developer Mode to skip that).'
           : 'Installed. If you edit this tool in the future, re-install it afterward.'
     }
   }
-  return allLinked ? { linked: true } : { linked: false, note }
+  const outcome: LinkOutcome = allLinked ? { linked: true } : { linked: false, note }
+  if (stubs.length > 0) outcome.stubs = stubs
+  return outcome
 }

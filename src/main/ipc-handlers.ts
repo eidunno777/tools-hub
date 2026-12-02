@@ -18,7 +18,8 @@ import type { HostsSnapshot, HostSaveResult, HostSuggestion, HostTestResult } fr
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
 import { formatPreview, previewScripts } from './services/script-preview'
-import { loadSettings, saveSettings } from './services/settings-store'
+import { allowScripts, isScriptAllowed, scriptContentHash } from './services/script-allowlist'
+import { loadSettings, redactSettings, saveSettings } from './services/settings-store'
 import { detectCloudRoots, suggestedSharedFolder } from './services/cloud-folders'
 import { buildSource } from './sources/source-registry'
 import { getManifestValidationErrors, clearValidationErrors, findSchemaPath } from './services/catalog-scanner'
@@ -53,6 +54,37 @@ async function ensureDetectedApps(): Promise<DetectedApps> {
   }
   return detectingApps
 }
+
+const REDETECT_MIN_INTERVAL_MS = 30_000
+let lastRedetectAt = Date.now() // startup detection counts as the first one
+
+/**
+ * Re-run host detection (throttled; called when the window regains focus) so a newly installed or
+ * removed app version shows up without a manual Refresh. Only notifies windows when something changed.
+ */
+export async function redetectHostsIfStale(): Promise<void> {
+  const now = Date.now()
+  if (now - lastRedetectAt < REDETECT_MIN_INTERVAL_MS || detectingApps) return
+  lastRedetectAt = now
+  const before = detectedApps ? JSON.stringify(detectedApps) : null
+  try {
+    const overrides = loadSettings().hostOverrides ?? {}
+    const hosts = await detectGenericHosts(overrides)
+    const fresh: DetectedApps = { ...detectApps(overrides), hosts }
+    if (before === null) {
+      detectedApps = detectedApps ?? fresh
+      return
+    }
+    if (JSON.stringify(fresh) === before) return
+    detectedApps = fresh
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed()) w.webContents.send('hosts-updated')
+    }
+  } catch (err) {
+    console.warn('[hosts] re-detect failed:', err)
+  }
+}
+
 let hostsSig = ''
 
 /**
@@ -517,17 +549,18 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('install-tool', async (event, toolId: string, appPath?: string) => {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window) return { success: false, error: 'No window found' }
-    return performInstall(window, toolId, appPath)
+    return performInstall(window, toolId, appPath, true)
   })
 
   // The same tool can be requested twice at once (auto-install + an AI's dev_install); share one run.
   const installsInFlight = new Map<string, Promise<InstallResult>>()
-  function performInstall(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
+  /** `userInitiated`: someone clicked Install. Auto-install and MCP installs run unattended and confirm scripts first. */
+  function performInstall(window: BrowserWindow, toolId: string, appPath?: string, userInitiated = false): Promise<InstallResult> {
     // Keyed per host version: updating Houdini 21 and 22 at once must be two installs, not one.
     const key = `${toolId}|${appPath ?? ''}`
     const running = installsInFlight.get(key)
     if (running) return running
-    const p = performInstallNow(window, toolId, appPath).finally(() => installsInFlight.delete(key))
+    const p = performInstallNow(window, toolId, appPath, userInitiated).finally(() => installsInFlight.delete(key))
     installsInFlight.set(key, p)
     return p
   }
@@ -567,7 +600,7 @@ export function registerIpcHandlers(): void {
     }
   }
 
-  async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string): Promise<InstallResult> {
+  async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string, userInitiated = false): Promise<InstallResult> {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!tool) return { success: false, error: 'Tool not found' }
@@ -595,23 +628,31 @@ export function registerIpcHandlers(): void {
       if (resolvedSource) break
     }
 
-    // Untrusted sources: show exactly what will run before anything is executed.
-    if (tool._sourceTrust === 'untrusted' &&
-        (tool.toolType === 'os_tool' || tool.toolType === 'bundle')) {
+    // Anything that runs scripts needs a yes: always for untrusted sources, and for unattended installs
+    // (auto-install, an AI's dev_install) even from the workspace, unless approved for this exact content.
+    if (tool.toolType === 'os_tool' || tool.toolType === 'bundle') {
+      const untrusted = tool._sourceTrust === 'untrusted'
       const dir = resolvedSource && existsSync(resolvedSource) && statSync(resolvedSource).isDirectory() ? resolvedSource : null
-      const { response } = await dialog.showMessageBox(window, {
-        type: 'warning',
-        buttons: ['Install anyway', 'Cancel'],
-        defaultId: 1,
-        cancelId: 1,
-        title: 'Untrusted Source',
-        message: `"${tool.name}" comes from an untrusted source and will run scripts on your machine.`,
-        detail:
-          `Source: ${tool._sourceId ?? 'unknown'}\n\n` +
-          `${formatPreview(previewScripts(tool, dir))}\n\n` +
-          'Only install tools from sources you trust. You can trust a source in Settings.',
-      })
-      if (response === 1) return { success: false, error: 'Cancelled by user' }
+      const userData = app.getPath('userData')
+      const hash = scriptContentHash(tool, dir)
+      if ((untrusted || !userInitiated) && !isScriptAllowed(userData, tool.id, hash)) {
+        window.show()
+        const why = untrusted
+          ? `comes from an untrusted source (${tool._sourceId ?? 'unknown'})`
+          : 'is being installed without a click (a new workspace tool, or an AI assistant)'
+        const { response, checkboxChecked } = await dialog.showMessageBox(window, {
+          type: 'warning',
+          buttons: ['Install', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          title: 'Run installer scripts?',
+          message: `"${tool.name}" ${why} and will run scripts on your machine.`,
+          detail: `${formatPreview(previewScripts(tool, dir))}\n\nOnly install tools you trust.`,
+          checkboxLabel: 'Always allow this tool (until its scripts change)',
+        })
+        if (response === 1) return { success: false, error: 'Cancelled by user' }
+        if (checkboxChecked) allowScripts(userData, tool.id, hash)
+      }
     }
 
     return installTool(tool, appPath, window, cat, resolvedSource)
@@ -691,14 +732,14 @@ export function registerIpcHandlers(): void {
   // ─── Settings IPC ────────────────────────────────────────────────────────
 
   ipcMain.handle('get-settings', (): HubSettings => {
-    return loadSettings()
+    return redactSettings(loadSettings())
   })
 
   ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
     // Author name and publish target don't affect what is scanned or detected.
     const strip = (s: HubSettings): string =>
       JSON.stringify({ ...s, authorName: undefined, defaultPublishTarget: undefined })
-    const affectsCatalog = strip(loadSettings()) !== strip(settings)
+    const affectsCatalog = strip(redactSettings(loadSettings())) !== strip(settings)
     saveSettings(settings)
     syncHosts()
     prepareWorkspace(settings.workspacePath)
@@ -708,7 +749,7 @@ export function registerIpcHandlers(): void {
       catalog = null
       detectedApps = null
     }
-    return loadSettings()
+    return redactSettings(loadSettings())
   })
 
   ipcMain.handle('get-default-workspace-path', (): string => join(app.getPath('documents'), HubConfig.workspaceFolderName))
@@ -747,6 +788,7 @@ export function registerIpcHandlers(): void {
 
   registerAuthoringHandlers({
     getTools: () => loadCatalog().tools,
+    getInstallContext: async () => ({ apps: await ensureDetectedApps(), catalog: loadCatalog() }),
     install: async (toolId, appPath) => {
       const win = BrowserWindow.getAllWindows()[0]
       if (!win) return { success: false, error: 'Tools Hub has no open window. Ask the user to open it.' }

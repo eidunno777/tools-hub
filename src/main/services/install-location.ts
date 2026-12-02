@@ -1,6 +1,6 @@
 import { existsSync } from 'fs'
-import { homedir } from 'os'
 import { join } from 'path'
+import { hostTargetNeedsVersion, toolHostTarget } from '../hosts/registry'
 import { getLedgerEntries } from './install-ledger'
 import { getDetectionPathsForVersion } from './install-detector'
 import { expandPath } from './path-resolver'
@@ -40,12 +40,11 @@ function detectedLocations(tool: ToolManifest, apps: DetectedApps): InstallLocat
     return p && existsSync(p) ? [{ label: '', path: p }] : []
   }
   if (!rel) return []
-  if (tool.toolType === 'cep_extension') {
-    const dir =
-      process.platform === 'win32'
-        ? join(homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions')
-        : join(homedir(), 'Library', 'Application Support', 'Adobe', 'CEP', 'extensions')
-    return existsSync(join(dir, rel)) ? [{ label: '', path: join(dir, rel) }] : []
+  const ht = toolHostTarget(tool)
+  if (ht && !hostTargetNeedsVersion(ht.hostId, ht.target)) {
+    return getDetectionPathsForVersion(tool, '')
+      .filter((p) => existsSync(p))
+      .map((path) => ({ label: '', path }))
   }
   return appVersionsFor(tool, apps).flatMap((v) =>
     getDetectionPathsForVersion(tool, v.path)

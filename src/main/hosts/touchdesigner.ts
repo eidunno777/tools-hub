@@ -1,9 +1,19 @@
-import { join } from 'path'
-import { homedir } from 'os'
-import type { HostAdapter, HostInstall } from './types'
+import type { HostDef } from '../../shared/host-defs'
 import { isWin, programFiles, scanInstalls, withOverride } from './util'
+import { defineBuiltinHost } from './builtin'
+import { join } from 'path'
 
-function scan(): HostInstall[] {
+/** Per-user TouchDesigner folder; Palette and Plugins here load in every version. */
+export const TOUCHDESIGNER_DEF: HostDef = {
+  id: 'touchdesigner',
+  displayName: 'TouchDesigner',
+  targets: {
+    palette: { path: '{documents}/Derivative/Palette' },
+    plugins: { path: '{documents}/Derivative/Plugins' },
+  },
+}
+
+function scan() {
   const bases = isWin ? programFiles().map((p) => join(p, 'Derivative')) : ['/Applications']
   return scanInstalls(bases, /^TouchDesigner/i, /(\d{4}\.\d+)/).map((i) => ({
     ...i,
@@ -11,27 +21,8 @@ function scan(): HostInstall[] {
   }))
 }
 
-/** Per-user TouchDesigner folder; Palette and Plugins here load in every version. */
-function userDir(): string {
-  return join(homedir(), 'Documents', 'Derivative')
-}
-
-export const TouchDesignerAdapter: HostAdapter = {
-  id: 'touchdesigner',
-  displayName: 'TouchDesigner',
-
+export const TouchDesignerAdapter = defineBuiltinHost(TOUCHDESIGNER_DEF, {
   async detect(overrides = {}) {
     return withOverride('touchdesigner', overrides, scan)
   },
-
-  resolveTarget(target) {
-    switch (target) {
-      case 'palette':
-        return join(userDir(), 'Palette')
-      case 'plugins':
-        return join(userDir(), 'Plugins')
-      default:
-        return null
-    }
-  },
-}
+})

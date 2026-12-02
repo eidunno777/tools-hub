@@ -1,16 +1,9 @@
-import { join, basename } from 'path'
+import { join } from 'path'
 import { homedir } from 'os'
-import { existsSync, readdirSync } from 'fs'
+import { readdirSync } from 'fs'
 import type { ToolType } from '../../shared/types'
-import { c4dUserDir, C4D_PREFS_MISSING } from '../hosts/c4d-paths'
-
-const isWin = process.platform === 'win32'
-
-function c4dUserDirOrThrow(appPath: string, ...sub: string[]): string {
-  const dir = c4dUserDir(appPath, ...sub)
-  if (!dir) throw new Error(C4D_PREFS_MISSING)
-  return dir
-}
+import { C4D_PREFS_MISSING } from '../hosts/c4d-paths'
+import { hostTargetNeedsVersion, resolveHostToolDir, toolHostTarget } from '../hosts/registry'
 
 /** Expand ~ and single-level globs (* in directory names) in a path. Also
  *  expands the Windows-style env-var syntax %USERPROFILE% / %APPDATA% /
@@ -67,61 +60,23 @@ export function expandPath(p: string): string | null {
   return built
 }
 
-/** Resolve the AE subdirectory — on Windows it's nested under "Support Files", on Mac it's flat */
-function aeDir(appPath: string, ...subPath: string[]): string {
-  return isWin
-    ? join(appPath, 'Support Files', ...subPath)
-    : join(appPath, ...subPath)
-}
-
+/**
+ * Install folder for a legacy `toolType`. A thin wrapper over the host resolver
+ * (`toolTypeToHostTarget` → `resolveHostToolDir`), so it can't drift from what
+ * detect and uninstall use. Returns '' for types with no host folder (figma, os_tool).
+ */
 export function resolveInstallPath(
   toolType: ToolType,
   appPath?: string,
   isScriptUIPanel?: boolean
 ): string {
-  switch (toolType) {
-    case 'jsx_script':
-      if (!appPath) throw new Error('App path required for jsx_script')
-      return isScriptUIPanel
-        ? join(aeDir(appPath, 'Scripts'), 'ScriptUI Panels')
-        : aeDir(appPath, 'Scripts')
+  const ht = toolHostTarget({ toolType, isScriptUIPanel })
+  if (!ht) throw new Error(`Unknown tool type: ${toolType}`)
+  if (ht.hostId === 'figma' || ht.hostId === 'os') return ''
 
-    case 'cep_extension':
-      return isWin
-        ? join(homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions')
-        : join(homedir(), 'Library', 'Application Support', 'Adobe', 'CEP', 'extensions')
-
-    case 'ae_preset':
-      if (!appPath) throw new Error('App path required for ae_preset')
-      return aeDir(appPath, 'User Presets')
-
-    case 'ae_template':
-      if (!appPath) throw new Error('App path required for ae_template')
-      return aeDir(appPath, 'Scripts')
-
-    case 'ae_plugin':
-      if (!appPath) throw new Error('App path required for ae_plugin')
-      return aeDir(appPath, 'Plug-ins')
-
-    case 'c4d_plugin':
-      if (!appPath) throw new Error('App path required for c4d_plugin')
-      return c4dUserDirOrThrow(appPath, 'plugins')
-
-    case 'c4d_script':
-      if (!appPath) throw new Error('App path required for c4d_script')
-      return c4dUserDirOrThrow(appPath, 'library', 'scripts')
-
-    case 'houdini_package':
-      if (!appPath) throw new Error('App path required for houdini_package')
-      return join(appPath, 'packages')
-
-    case 'figma_plugin':
-      return ''
-
-    case 'os_tool':
-      return ''
-
-    default:
-      throw new Error(`Unknown tool type: ${toolType}`)
-  }
+  const dir = resolveHostToolDir(ht.hostId, ht.target, appPath)
+  if (dir) return dir
+  if (hostTargetNeedsVersion(ht.hostId, ht.target) && !appPath) throw new Error(`App path required for ${toolType}`)
+  if (ht.hostId === 'cinema4d') throw new Error(C4D_PREFS_MISSING)
+  throw new Error(`Unknown tool type: ${toolType}`)
 }

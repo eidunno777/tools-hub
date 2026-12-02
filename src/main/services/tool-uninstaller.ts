@@ -1,91 +1,81 @@
-import { existsSync, unlinkSync, rmSync, accessSync, constants, readFileSync, statSync } from 'fs'
-import { runElevatedPowerShell, psQuote } from './win-elevate'
-import { hostVersionLabel } from '../hosts/registry'
-import { join, dirname } from 'path'
-import { homedir } from 'os'
-import { exec, execSync } from 'child_process'
+import { existsSync, lstatSync, unlinkSync, rmSync, readFileSync } from 'fs'
+import { join } from 'path'
+import { execSync } from 'child_process'
 import type { ToolManifest, InstallResult, ManagedFileManifest } from '../../shared/types'
 import { getDetectionPathsForVersion } from './install-detector'
 import { expandPath } from './path-resolver'
-import { getLedgerEntries, removeLedgerEntry } from './install-ledger'
+import { getLedgerEntries, normalizeLedgerPath, removeLedgerEntry, type LedgerEntry } from './install-ledger'
 import { isManagedFigmaDir } from './install-strategies/figma-plugin'
 import { HubConfig } from '../../shared/hub.config'
-import { removeLinkIfPresent } from './dev-link'
+import { hostTargetNeedsVersion, hostToolDirs, runHostPreUninstall, toolHostTarget } from '../hosts/registry'
+import { emptiedDirs, isInsideDir, plannedDests, underLink } from './install-files'
+import { deleteWithElevation, removeEmptyDirs, removePath } from './file-removal'
 
-function isWritable(dir: string): boolean {
+const exists = (p: string): boolean => {
   try {
-    accessSync(dir, constants.W_OK)
+    lstatSync(p)
     return true
   } catch {
     return false
   }
 }
 
-function ensureWritable(dir: string): Promise<void> {
-  if (process.platform !== 'darwin' || isWritable(dir)) return Promise.resolve()
-
-  return new Promise((resolve, reject) => {
-    const escaped = dir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-    exec(
-      `osascript -e 'do shell script "chmod -R g+w \\"${escaped}\\"" with administrator privileges'`,
-      (error) => {
-        if (error) reject(new Error(`Failed to set directory permissions: ${error.message}`))
-        else resolve()
-      }
-    )
-  })
+/** Delete exactly the files a ledger entry recorded (never anything outside its install folder or behind a link). */
+async function removeRecorded(entry: LedgerEntry): Promise<boolean> {
+  if (!entry.installPath || !entry.files?.length) return false
+  let removed = false
+  const gone: string[] = []
+  for (const f of entry.files) {
+    if (!isInsideDir(entry.installPath, f) || underLink(entry.installPath, f) || !exists(f)) continue
+    await removePath(f)
+    gone.push(f)
+    removed = true
+  }
+  removeEmptyDirs(emptiedDirs(entry.installPath, gone))
+  return removed
 }
 
-/** Delete a file, elevating to admin if needed */
-function deleteWithElevation(filePath: string): Promise<void> {
-  if (removeLinkIfPresent(filePath)) return Promise.resolve()
-  try {
-    unlinkSync(filePath)
-    return Promise.resolve()
-  } catch (err: unknown) {
-    const error = err as NodeJS.ErrnoException
-    if (error.code === 'EACCES' || error.code === 'EPERM') {
-      if (process.platform === 'win32') {
-        return new Promise((resolve, reject) => {
-          runElevatedPowerShell(`$ErrorActionPreference='Stop'; Remove-Item -LiteralPath ${psQuote(filePath)} -Force`).then(
-            resolve,
-            (e: Error) => reject(new Error(`Admin delete failed: ${e.message}`))
-          )
-        })
-      } else {
-        return ensureWritable(dirname(filePath)).then(() => {
-          unlinkSync(filePath)
-        })
-      }
-    }
-    throw err
-  }
-}
+/**
+ * Uninstall a tool that lives in a host folder (any `toolType` that maps to a host target, or `host_tool`).
+ *
+ * Folders come from the same resolver install and detection use (`hostToolDirs`). In each, the
+ * files the ledger recorded are removed; installs the ledger has no file list for (older installs)
+ * fall back to the tool's known layout plus its detection path.
+ */
+async function uninstallHosted(tool: ToolManifest, hostId: string, target: string, appPath?: string): Promise<InstallResult> {
+  if (hostTargetNeedsVersion(hostId, target) && !appPath) return { success: false, error: 'App path required' }
 
-/** Delete a folder, elevating to admin if needed */
-function deleteFolderWithElevation(dirPath: string): Promise<void> {
-  // A dev-install link: remove only the link, never the workspace source behind it.
-  if (removeLinkIfPresent(dirPath)) return Promise.resolve()
-  try {
-    rmSync(dirPath, { recursive: true, force: true })
-    return Promise.resolve()
-  } catch (err: unknown) {
-    const error = err as NodeJS.ErrnoException
-    if (error.code === 'EACCES' || error.code === 'EPERM') {
-      if (process.platform === 'win32') {
-        return new Promise((resolve, reject) => {
-          runElevatedPowerShell(
-            `$ErrorActionPreference='Stop'; Remove-Item -LiteralPath ${psQuote(dirPath)} -Recurse -Force`
-          ).then(resolve, (e: Error) => reject(new Error(`Admin delete failed: ${e.message}`)))
-        })
-      } else {
-        return ensureWritable(dirname(dirPath)).then(() => {
-          rmSync(dirPath, { recursive: true, force: true })
-        })
-      }
-    }
-    throw err
+  const dirs = hostToolDirs(hostId, target, appPath || undefined)
+  const dirKeys = new Set(dirs.map(normalizeLedgerPath))
+  const entries = getLedgerEntries(tool.id).filter(
+    (e) => e.hostId === hostId && !!e.installPath && dirKeys.has(normalizeLedgerPath(e.installPath))
+  )
+
+  let removed = false
+  const covered = new Set<string>()
+  for (const e of entries) {
+    if (await removeRecorded(e)) removed = true
+    if (e.files?.length) covered.add(normalizeLedgerPath(e.installPath))
   }
+
+  // No file list for this folder: remove what an install of this tool puts there.
+  const fallback = new Set<string>()
+  for (const d of dirs) {
+    if (covered.has(normalizeLedgerPath(d))) continue
+    for (const p of plannedDests(tool, d)) fallback.add(p)
+  }
+  if (covered.size === 0) for (const p of getDetectionPathsForVersion(tool, appPath ?? '')) fallback.add(p)
+  for (const p of fallback) {
+    if (!exists(p)) continue
+    await removePath(p)
+    removed = true
+  }
+
+  if (!removed && entries.length === 0) return { success: false, error: 'Tool files not found' }
+
+  await runHostPreUninstall(hostId, target, appPath)
+  for (const e of entries) removeLedgerEntry(tool.id, { hostId: e.hostId, installPath: e.installPath })
+  return { success: true }
 }
 
 export async function uninstallTool(
@@ -93,75 +83,13 @@ export async function uninstallTool(
   appPath?: string
 ): Promise<InstallResult> {
   try {
+    // Everything installed into a host app's folder goes through one resolver, whatever the manifest form.
+    const ht = toolHostTarget(tool)
+    if (ht && ht.hostId !== 'os' && ht.hostId !== 'figma') {
+      return await uninstallHosted(tool, ht.hostId, ht.target, appPath)
+    }
+
     switch (tool.toolType) {
-      case 'jsx_script':
-      case 'ae_template':
-      case 'ae_preset':
-      case 'ae_plugin': {
-        if (!appPath) return { success: false, error: 'App path required' }
-        const candidates = getDetectionPathsForVersion(tool, appPath)
-        let removed = false
-        for (const p of candidates) {
-          if (existsSync(p)) {
-            await deleteWithElevation(p)
-            removed = true
-          }
-        }
-        if (!removed) return { success: false, error: 'File not found' }
-        break
-      }
-
-      case 'cep_extension': {
-        const cepDir =
-          process.platform === 'win32'
-            ? join(homedir(), 'AppData', 'Roaming', 'Adobe', 'CEP', 'extensions')
-            : join(homedir(), 'Library', 'Application Support', 'Adobe', 'CEP', 'extensions')
-        const extDir = join(cepDir, tool.folderName || tool.id)
-        if (!existsSync(extDir)) return { success: false, error: 'Extension not found' }
-        await deleteFolderWithElevation(extDir)
-        break
-      }
-
-      case 'c4d_plugin':
-      case 'c4d_script': {
-        if (!appPath) return { success: false, error: 'App path required' }
-        const candidates = getDetectionPathsForVersion(tool, appPath)
-        let removed = false
-        for (const p of candidates) {
-          if (existsSync(p)) {
-            await deleteFolderWithElevation(p)
-            removed = true
-          }
-        }
-        if (!removed) return { success: false, error: 'Plugin not found' }
-        break
-      }
-
-      case 'houdini_package': {
-        if (!appPath) return { success: false, error: 'App path required' }
-        if (tool.files && tool.files.length > 0) {
-          // Contents-install: remove exactly what was copied into packages/.
-          let removed = false
-          for (const f of tool.files) {
-            const p = join(appPath, 'packages', f.destination)
-            if (!existsSync(p)) continue
-            if (statSync(p).isDirectory()) await deleteFolderWithElevation(p)
-            else await deleteWithElevation(p)
-            removed = true
-          }
-          if (!removed) return { success: false, error: 'Package not found' }
-          break
-        }
-        const pkgJson = join(appPath, 'packages', tool.installDetection.relativePath || `${tool.id}.json`)
-        const pkgDir = join(appPath, 'packages', tool.folderName || tool.id)
-        if (!existsSync(pkgJson) && !existsSync(pkgDir)) {
-          return { success: false, error: 'Package not found' }
-        }
-        if (existsSync(pkgJson)) await deleteWithElevation(pkgJson)
-        if (existsSync(pkgDir)) await deleteFolderWithElevation(pkgDir)
-        break
-      }
-
       case 'os_tool': {
         const rawPath = tool.installDetection.absolutePath
         const absPath = typeof rawPath === 'string'
@@ -172,20 +100,6 @@ export async function uninstallTool(
         if (!absPath || !existsSync(absPath)) return { success: false, error: 'File not found' }
         await deleteWithElevation(absPath)
         break
-      }
-
-      case 'host_tool': {
-        const candidates = getDetectionPathsForVersion(tool, appPath ?? '')
-        let removed = false
-        for (const p of candidates) {
-          if (!existsSync(p)) continue
-          if (statSync(p).isDirectory()) await deleteFolderWithElevation(p)
-          else await deleteWithElevation(p)
-          removed = true
-        }
-        if (!removed) return { success: false, error: 'Tool files not found' }
-        removeLedgerEntry(tool.id, hostVersionLabel(appPath))
-        return { success: true }
       }
 
       case 'figma_plugin': {
@@ -281,10 +195,7 @@ export async function uninstallTool(
         return { success: false, error: `Unknown tool type: ${tool.toolType}` }
     }
 
-    // Remove ledger entries for this tool (optionally filtered by host version)
-    const hostVersion = appPath ? (appPath.match(/(\d{4}|\d+\.\d+)/)?.[1] ?? '') : undefined
-    removeLedgerEntry(tool.id, hostVersion)
-
+    removeLedgerEntry(tool.id)
     return { success: true }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'

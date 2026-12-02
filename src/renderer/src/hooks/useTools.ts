@@ -1,6 +1,12 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 import type { Catalog, DetectedApps, ToolState, InstallStatus, InstallProgress } from '../../../shared/types'
+
+/** True when the tool (or any of its per-version installs) has a newer version available. */
+export function hasUpdate(ts: ToolState): boolean {
+  if (ts.installStatus === 'update_available') return true
+  return !!ts.versionStatus && Object.values(ts.versionStatus).includes('update_available')
+}
 
 export function useTools() {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
@@ -117,7 +123,7 @@ export function useTools() {
     return cleanup
   }, [])
 
-  const installTool = useCallback(async (toolId: string, appPath?: string) => {
+  const installTool = useCallback(async (toolId: string, appPath?: string): Promise<boolean> => {
     setToolStates((prev) =>
       prev.map((ts) => {
         if (ts.tool.id !== toolId) return ts
@@ -158,10 +164,50 @@ export function useTools() {
             : ts
         )
       )
-    } else if (result.note) {
-      toast.info(result.note, { duration: 8000 })
+      return false
     }
+    if (result.note) toast.info(result.note, { duration: 8000 })
+    return true
   }, [])
+
+  const [updatingAll, setUpdatingAll] = useState(false)
+  const updatingAllRef = useRef(false)
+  const toolStatesRef = useRef(toolStates)
+  toolStatesRef.current = toolStates
+
+  const updateCount = toolStates.filter(hasUpdate).length
+
+  /** Runs every pending update one after another, via the same IPC a card's Update button uses. */
+  const updateAll = useCallback(async () => {
+    if (updatingAllRef.current) return
+    const jobs = toolStatesRef.current.flatMap((ts): { id: string; name: string; appPath?: string }[] => {
+      if (ts.tool.requiresAppVersion && ts.versionStatus) {
+        const perVersion = Object.entries(ts.versionStatus)
+          .filter(([, s]) => s === 'update_available')
+          .map(([appPath]) => ({ id: ts.tool.id, name: ts.tool.name, appPath }))
+        if (perVersion.length > 0) return perVersion
+      }
+      return ts.installStatus === 'update_available' ? [{ id: ts.tool.id, name: ts.tool.name }] : []
+    })
+    if (jobs.length === 0) return
+
+    updatingAllRef.current = true
+    setUpdatingAll(true)
+    const toastId = toast.loading(`Updating 1 of ${jobs.length}…`)
+    let failed = 0
+    try {
+      for (let i = 0; i < jobs.length; i++) {
+        toast.loading(`Updating ${jobs[i].name} (${i + 1} of ${jobs.length})…`, { id: toastId })
+        if (!(await installTool(jobs[i].id, jobs[i].appPath))) failed++
+      }
+    } finally {
+      updatingAllRef.current = false
+      setUpdatingAll(false)
+    }
+    const ok = jobs.length - failed
+    if (failed === 0) toast.success(`Updated ${ok} tool${ok === 1 ? '' : 's'}`, { id: toastId })
+    else toast.error(`Updated ${ok}, ${failed} failed`, { id: toastId })
+  }, [installTool])
 
   const uninstallTool = useCallback(async (toolId: string, appPath?: string) => {
     // Set uninstalling state
@@ -222,5 +268,16 @@ export function useTools() {
     loadData(true)
   }, [loadData])
 
-  return { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool }
+  return {
+    catalog,
+    toolStates,
+    detectedApps,
+    loading,
+    refresh,
+    installTool,
+    uninstallTool,
+    updateAll,
+    updateCount,
+    updatingAll
+  }
 }

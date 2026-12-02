@@ -23,6 +23,16 @@ jobs:
 
     runs-on: ${{ matrix.os }}
 
+    # Signing is opt-in: each flag is 'true' only when every secret it needs is set.
+    # Without them the build stays unsigned, exactly as before.
+    #   Windows Authenticode: WIN_CSC_LINK (base64 .pfx or URL), WIN_CSC_KEY_PASSWORD
+    #   macOS Developer ID:   MAC_CSC_LINK (base64 .p12 or URL), MAC_CSC_KEY_PASSWORD
+    #   macOS notarization:   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (on top of the cert)
+    env:
+      SIGN_WIN: ${{ secrets.WIN_CSC_LINK != '' && secrets.WIN_CSC_KEY_PASSWORD != '' }}
+      SIGN_MAC: ${{ secrets.MAC_CSC_LINK != '' && secrets.MAC_CSC_KEY_PASSWORD != '' }}
+      NOTARIZE_MAC: ${{ secrets.MAC_CSC_LINK != '' && secrets.MAC_CSC_KEY_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,6 +45,50 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # package.json keeps signing disabled (win.sign null, mac.identity null) so local and fork builds
+      # stay unsigned. These steps lift that on the runner only, and only when the secrets exist.
+      - name: Enable Windows code signing (Authenticode)
+        if: runner.os == 'Windows' && env.SIGN_WIN == 'true'
+        shell: bash
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.build.win.sign;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "::add-mask::$WIN_CSC_LINK"
+          echo "CSC_LINK=$WIN_CSC_LINK" >> "$GITHUB_ENV"
+          echo "CSC_KEY_PASSWORD=$WIN_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Enable macOS code signing
+        if: runner.os == 'macOS' && env.SIGN_MAC == 'true'
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));delete p.build.mac.identity;p.build.mac.hardenedRuntime=true;p.build.mac.gatekeeperAssess=false;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "::add-mask::$MAC_CSC_LINK"
+          echo "CSC_LINK=$MAC_CSC_LINK" >> "$GITHUB_ENV"
+          echo "CSC_KEY_PASSWORD=$MAC_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Enable macOS notarization
+        if: runner.os == 'macOS' && env.NOTARIZE_MAC == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.build.mac.notarize=true;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "APPLE_ID=$APPLE_ID" >> "$GITHUB_ENV"
+          echo "APPLE_APP_SPECIFIC_PASSWORD=$APPLE_APP_SPECIFIC_PASSWORD" >> "$GITHUB_ENV"
+          echo "APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+
+      - name: Report signing status
+        shell: bash
+        run: |
+          echo "Windows signing: ${SIGN_WIN}  macOS signing: ${SIGN_MAC}  macOS notarization: ${NOTARIZE_MAC}"
+          if [ "$RUNNER_OS" = "Windows" ] && [ "$SIGN_WIN" != "true" ]; then echo "::notice::Windows build is unsigned (WIN_CSC_* secrets not set)."; fi
+          if [ "$RUNNER_OS" = "macOS" ] && [ "$SIGN_MAC" != "true" ]; then echo "::notice::macOS build is unsigned (MAC_CSC_* secrets not set)."; fi
 
       # --publish never: electron-builder auto-publishes on tags and needs
       # GH_TOKEN; the release job below handles publishing instead.

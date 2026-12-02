@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Toaster, toast } from 'sonner'
 import { Upload } from 'lucide-react'
 import { ImportConfirmModal, type ConfirmItem } from './components/ImportConfirmModal'
@@ -15,16 +15,38 @@ import { OnboardingModal } from './components/OnboardingModal'
 import { NewToolModal } from './components/NewToolModal'
 import { EditToolModal } from './components/EditToolModal'
 import { CopyAiPromptButton } from './components/CopyAiPromptButton'
-import { useTools } from './hooks/useTools'
+import { useTools, hasUpdate } from './hooks/useTools'
 import { useHosts } from './hooks/useHosts'
 import { initHostSetup } from './hooks/useHostSetup'
 import { AuthoringContext } from './hooks/authoring-context'
 import type { HubSettings } from '../../shared/settings-types'
 
 export default function App() {
-  const { catalog, toolStates, detectedApps, loading, refresh, installTool, uninstallTool } = useTools()
+  const {
+    catalog,
+    toolStates: allToolStates,
+    detectedApps,
+    loading,
+    refresh,
+    installTool,
+    uninstallTool,
+    updateAll,
+    updateCount,
+    updatingAll
+  } = useTools()
   useHosts() // loads custom host kinds into the renderer's kind table
   useEffect(() => initHostSetup(), [])
+  const [search, setSearch] = useState('')
+  const [updatesOnly, setUpdatesOnly] = useState(false)
+  const filtering = search.trim() !== '' || updatesOnly
+  const toolStates = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return allToolStates.filter((ts) => {
+      if (updatesOnly && !hasUpdate(ts)) return false
+      if (!q) return true
+      return ts.tool.name.toLowerCase().includes(q) || (ts.tool.description ?? '').toLowerCase().includes(q)
+    })
+  }, [allToolStates, search, updatesOnly])
   const [appVersion, setAppVersion] = useState<string>('')
   const [showSettings, setShowSettings] = useState(false)
   const [showNewTool, setShowNewTool] = useState(false)
@@ -149,7 +171,7 @@ export default function App() {
     ? toolStates.filter((t) => t.tool.category === selectedInfo.id)
     : []
 
-  const editing = editingToolId ? toolStates.find((t) => t.tool.id === editingToolId) : undefined
+  const editing = editingToolId ? allToolStates.find((t) => t.tool.id === editingToolId) : undefined
 
   return (
     <AuthoringContext.Provider value={{ canPublish, refreshSources: handleSourcesChanged, editTool: setEditingToolId }}>
@@ -198,6 +220,11 @@ export default function App() {
         onRefresh={refresh}
         onNewTool={() => setShowNewTool(true)}
         onAddExisting={pickAndAdd}
+        search={search}
+        onSearchChange={setSearch}
+        updateCount={updateCount}
+        updatingAll={updatingAll}
+        onUpdateAll={updateAll}
         needsSetupCount={unmanaged.length}
         onShowNeedsSetup={() => {
           setSelectedCategory(null)
@@ -215,6 +242,9 @@ export default function App() {
         onSelect={setSelectedCategory}
         settingsOpen={showSettings}
         onToggleSettings={() => setShowSettings((v) => !v)}
+        updatesOnly={updatesOnly}
+        onToggleUpdatesOnly={() => setUpdatesOnly((v) => !v)}
+        updateCount={updateCount}
         settingsPanel={
           showSettings && (
             <SettingsPanel
@@ -290,7 +320,23 @@ export default function App() {
             />
           )
         })}
-        {toolStates.length === 0 && (
+        {toolStates.length === 0 && filtering && allToolStates.length > 0 && (
+          <div className="flex flex-col items-center justify-center py-20 text-white/30">
+            <p className="text-sm">
+              {updatesOnly && !search.trim() ? 'No updates available' : 'No tools match your filters'}
+            </p>
+            <button
+              onClick={() => {
+                setSearch('')
+                setUpdatesOnly(false)
+              }}
+              className="mt-3 text-xs text-blue-400 hover:text-blue-300 transition-colors"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+        {allToolStates.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-white/30">
             <p className="text-sm">No tools yet</p>
             <div className="mt-4 flex flex-col items-center gap-2">

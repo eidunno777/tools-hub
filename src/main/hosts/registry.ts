@@ -13,8 +13,8 @@ import { CavalryAdapter } from './cavalry'
 import { PremiereAdapter } from './premiere'
 import { ZBrushAdapter } from './zbrush'
 import { TouchDesignerAdapter } from './touchdesigner'
-import { isAbsolute } from 'path'
-import type { AppVersion, ToolType } from '../../shared/types'
+import { basename, isAbsolute } from 'path'
+import type { AppVersion, ToolManifest, ToolType } from '../../shared/types'
 
 // ─── Adapter registry ─────────────────────────────────────────────────────────
 
@@ -60,9 +60,15 @@ export async function detectGenericHosts(
   return out
 }
 
-/** Version label used as the install-ledger key for host_tool installs ('' for user-level). */
+const VERSION_RE = /(\d{4}(?:\.\d+)*|\d+\.\d+(?:\.\d+)?)/
+
+/**
+ * Version label of a host install folder ('2024', '21.0', ...; '' for user-level installs).
+ * The single place this is derived from a path: the folder name wins over parent folders.
+ */
 export function hostVersionLabel(appPath?: string): string {
-  return appPath?.match(/(\d{4}(?:\.\d+)*|\d+\.\d+(?:\.\d+)?)/)?.[1] ?? ''
+  if (!appPath) return ''
+  return basename(appPath).match(VERSION_RE)?.[1] ?? appPath.match(VERSION_RE)?.[1] ?? ''
 }
 
 /**
@@ -76,6 +82,44 @@ export function resolveHostToolDir(host: string, target: string, appPath?: strin
   const version = hostVersionLabel(appPath)
   const dir = adapter.resolveTarget(target, { version, installPath: appPath ?? '' })
   return dir && isAbsolute(dir) ? dir : null
+}
+
+/**
+ * Every folder a tool for `host`/`target` may live in: the install folder first, then the
+ * adapter's alternates (the explicit `app-*` target, folders earlier hub versions used).
+ * Install writes to the first; detect and uninstall look in all of them.
+ */
+export function hostToolDirs(host: string, target: string, appPath?: string): string[] {
+  const adapter = getAdapter(host)
+  if (!adapter) return []
+  const install = { version: hostVersionLabel(appPath), installPath: appPath ?? '' }
+  const dirs = [
+    resolveHostToolDir(host, target, appPath),
+    ...(adapter.legacyTargetDirs?.(target, install) ?? []),
+  ].filter((d): d is string => !!d && isAbsolute(d))
+  return [...new Set(dirs)]
+}
+
+/** Run the adapter's post-install hook (e.g. enabling CEP debug mode). Never throws. */
+export async function runHostPostInstall(host: string, target: string, appPath?: string): Promise<void> {
+  const adapter = getAdapter(host)
+  if (!adapter?.postInstall) return
+  try {
+    await adapter.postInstall(target, { version: hostVersionLabel(appPath), installPath: appPath ?? '' })
+  } catch {
+    /* side effects are best-effort */
+  }
+}
+
+/** Run the adapter's pre-uninstall hook. Never throws. */
+export async function runHostPreUninstall(host: string, target: string, appPath?: string): Promise<void> {
+  const adapter = getAdapter(host)
+  if (!adapter?.preUninstall) return
+  try {
+    await adapter.preUninstall(target, { version: hostVersionLabel(appPath), installPath: appPath ?? '' })
+  } catch {
+    /* best-effort */
+  }
 }
 
 /** True when the target lives inside a specific host version (vs. user-level). */
@@ -137,4 +181,18 @@ export function toolTypeToHostTarget(toolType: ToolType): HostTarget | null {
     bundle:          { hostId: 'os',           target: 'bundle' },
   }
   return map[toolType] ?? null
+}
+
+/**
+ * The host+target a manifest installs into: `host`/`target` for `host_tool`, otherwise the
+ * legacy `toolType` mapping (ScriptUI panels map to the `scriptui` target). The one place
+ * install, detect, uninstall and delete get their resolver input from.
+ */
+export function toolHostTarget(
+  tool: Pick<ToolManifest, 'toolType' | 'host' | 'target' | 'isScriptUIPanel'>
+): HostTarget | null {
+  if (tool.toolType === 'host_tool') return tool.host && tool.target ? { hostId: tool.host, target: tool.target } : null
+  const ht = toolTypeToHostTarget(tool.toolType)
+  if (ht && tool.toolType === 'jsx_script' && tool.isScriptUIPanel) return { ...ht, target: 'scriptui' }
+  return ht
 }

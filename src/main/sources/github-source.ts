@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { createWriteStream, existsSync, mkdirSync, rmSync } from 'fs'
 import { verifySha256 } from '../services/update-utils'
-import { join } from 'path'
+import { extractZipSafe, isInsideDir } from '../services/safe-unzip'
+import { basename, dirname, join, resolve } from 'path'
 import { app } from 'electron'
 import https from 'https'
 import type { ToolManifest, CategoryInfo } from '../../shared/types'
@@ -9,17 +10,42 @@ import type { ToolSource } from '../../shared/settings-types'
 import { HubConfig } from '../../shared/hub.config'
 
 const REQUEST_TIMEOUT_MS = 15_000
+const MAX_REDIRECTS = 5
+const FOLDER_FETCH_CONCURRENCY = 6
+
+function isRedirect(code?: number): boolean {
+  return code === 301 || code === 302 || code === 303 || code === 307 || code === 308
+}
+
+/** The file name a download should be saved under: manifest fileName, else the URL's own name. */
+export function downloadFileName(tool: Pick<ToolManifest, 'id' | 'fileName' | 'downloadUrl'>): string {
+  const clean = (n: string): string => {
+    const b = basename(n.replace(/\\/g, '/'))
+    return b && b !== '.' && b !== '..' ? b : ''
+  }
+  if (tool.fileName) {
+    const n = clean(tool.fileName)
+    if (n) return n
+  }
+  try {
+    const n = clean(decodeURIComponent(new URL(tool.downloadUrl).pathname))
+    if (n) return n
+  } catch { /* fall through */ }
+  return `${tool.id}.zip`
+}
 
 /**
  * GitHubReleasesSource — fetches a catalog from a GitHub repository.
  *
  * The repo is expected to have one of:
  *   • A `catalog.json` at the root (same format as the bundled catalog).
- *   • Individual `tool.manifest.json` files discoverable at depth ≤ 1
+ *   • Individual `tool.manifest.json` files discoverable in the repo tree
  *     (e.g. `tools/<name>/tool.manifest.json`).
  *
- * Release assets are downloaded to `userData/source-cache/<sourceId>/`
- * so they survive app restarts.
+ * A tool with a `downloadUrl` is downloaded under its real file name (zips are
+ * extracted); a tool without one lives as a folder in the repo and is fetched
+ * through the git tree API. Results are cached in
+ * `userData/source-cache/<sourceId>/` so they survive app restarts.
  *
  * Authentication: pass a GitHub personal access token in `githubToken`
  * to access private repositories.
@@ -50,37 +76,52 @@ export class GitHubReleasesSource implements ToolSourceService {
 
   // ─── HTTP helpers ──────────────────────────────────────────────────────────
 
-  private headers(): Record<string, string> {
+  private headers(url?: string): Record<string, string> {
     const h: Record<string, string> = {
       'User-Agent': `${HubConfig.tempFolderName}/${app.getVersion()}`,
       Accept: 'application/vnd.github+json',
     }
-    if (this.token) h['Authorization'] = `Bearer ${this.token}`
+    // Never forward the token to a host that isn't GitHub (e.g. a redirect to a CDN).
+    if (this.token && (!url || this.isGitHubHost(url))) h['Authorization'] = `Bearer ${this.token}`
     return h
   }
 
+  private isGitHubHost(url: string): boolean {
+    try {
+      const host = new URL(url).hostname
+      return host === 'github.com' || host === 'api.github.com' || host === 'raw.githubusercontent.com'
+    } catch {
+      return false
+    }
+  }
+
   private rawUrl(path: string): string {
-    return `https://raw.githubusercontent.com/${this.owner}/${this.repo}/${this.branch}/${path}`
+    const encoded = path.split('/').map(encodeURIComponent).join('/')
+    return `https://raw.githubusercontent.com/${this.owner}/${this.repo}/${this.branch}/${encoded}`
   }
 
   private apiUrl(path: string): string {
     return `https://api.github.com/repos/${this.owner}/${this.repo}/${path}`
   }
 
-  private fetchText(url: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const req = https.get(url, { headers: this.headers() }, (res) => {
-        if (res.statusCode === 301 || res.statusCode === 302) {
-          this.fetchText(res.headers.location ?? url).then(resolve).catch(reject)
+  private fetchText(url: string, depth = 0): Promise<string> {
+    return new Promise((resolvePromise, reject) => {
+      if (depth > MAX_REDIRECTS) { reject(new Error('Too many redirects')); return }
+      const req = https.get(url, { headers: this.headers(url) }, (res) => {
+        if (isRedirect(res.statusCode) && res.headers.location) {
+          res.resume()
+          this.fetchText(new URL(res.headers.location, url).toString(), depth + 1).then(resolvePromise).catch(reject)
           return
         }
         if (res.statusCode && res.statusCode >= 400) {
+          res.resume()
           reject(new Error(`HTTP ${res.statusCode} fetching ${url}`))
           return
         }
-        let body = ''
-        res.on('data', (chunk: string) => (body += chunk))
-        res.on('end', () => resolve(body))
+        const chunks: Buffer[] = []
+        res.on('data', (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)))
+        res.on('end', () => resolvePromise(Buffer.concat(chunks).toString('utf-8')))
+        res.on('error', reject)
       })
       req.on('error', reject)
       req.setTimeout(REQUEST_TIMEOUT_MS, () => {
@@ -96,25 +137,31 @@ export class GitHubReleasesSource implements ToolSourceService {
   }
 
   private downloadFile(url: string, dest: string): Promise<void> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolvePromise, reject) => {
       const follow = (location: string, depth = 0): void => {
-        if (depth > 5) { reject(new Error('Too many redirects')); return }
-        const file = require('fs').createWriteStream(dest)
-        https.get(location, { headers: this.headers() }, (res) => {
-          if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) {
-            file.close()
-            follow(res.headers.location, depth + 1)
+        if (depth > MAX_REDIRECTS) { reject(new Error('Too many redirects')); return }
+        const req = https.get(location, { headers: this.headers(location) }, (res) => {
+          if (isRedirect(res.statusCode) && res.headers.location) {
+            res.resume()
+            follow(new URL(res.headers.location, location).toString(), depth + 1)
             return
           }
           if (res.statusCode && res.statusCode >= 400) {
-            file.close()
+            res.resume()
             reject(new Error(`HTTP ${res.statusCode} downloading ${location}`))
             return
           }
-          res.pipe(file)
-          file.on('finish', () => file.close(() => resolve()))
+          const file = createWriteStream(dest)
+          file.on('finish', () => resolvePromise())
           file.on('error', reject)
-        }).on('error', (err) => { file.close(); reject(err) })
+          res.on('error', (err) => { file.destroy(); reject(err) })
+          res.pipe(file)
+        })
+        req.on('error', reject)
+        req.setTimeout(REQUEST_TIMEOUT_MS, () => {
+          req.destroy()
+          reject(new Error(`Timeout downloading ${location}`))
+        })
       }
       follow(url)
     })
@@ -132,7 +179,7 @@ export class GitHubReleasesSource implements ToolSourceService {
         )
         manifests = catalog.tools ?? []
       } catch {
-        // Fall back: look for tool.manifest.json files one level deep.
+        // Fall back: look for tool.manifest.json files in the repo tree.
         manifests = await this.listManifestsFromTree()
       }
 
@@ -143,12 +190,16 @@ export class GitHubReleasesSource implements ToolSourceService {
     }
   }
 
-  private async listManifestsFromTree(): Promise<ToolManifest[]> {
-    type TreeItem = { path: string; type: string; download_url?: string }
-    const tree = await this.fetchJson<{ tree: TreeItem[] }>(
+  private async fetchTree(): Promise<Array<{ path: string; type: string }>> {
+    const tree = await this.fetchJson<{ tree?: Array<{ path: string; type: string }>; truncated?: boolean }>(
       this.apiUrl(`git/trees/${this.branch}?recursive=1`)
     )
-    const manifestPaths = (tree.tree ?? [])
+    if (tree.truncated) console.warn(`[github-source:${this.id}] git tree truncated; some files may be missing`)
+    return tree.tree ?? []
+  }
+
+  private async listManifestsFromTree(): Promise<ToolManifest[]> {
+    const manifestPaths = (await this.fetchTree())
       .filter((item) => item.type === 'blob' && item.path.endsWith('tool.manifest.json'))
       .map((item) => item.path)
 
@@ -158,7 +209,11 @@ export class GitHubReleasesSource implements ToolSourceService {
         try {
           const raw = await this.fetchText(this.rawUrl(path))
           const parsed = JSON.parse(raw) as ToolManifest
-          if (parsed.id && parsed.name) manifests.push(parsed)
+          if (!parsed.id || !parsed.name) return
+          // Remember where the folder lives so fetch() can pull it later.
+          const dir = dirname(path).replace(/\\/g, '/')
+          if (!parsed.localSourcePath && dir !== '.') parsed.localSourcePath = dir
+          manifests.push(parsed)
         } catch { /* skip */ }
       })
     )
@@ -166,28 +221,61 @@ export class GitHubReleasesSource implements ToolSourceService {
   }
 
   async fetch(tool: ToolManifest): Promise<string | null> {
-    if (!tool.downloadUrl) return null
-
     // Use cache: keyed by toolId + version to avoid re-downloading.
     const cacheKey = `${tool.id}-${tool.version ?? 'latest'}`
     const cachedPath = join(this.cacheDir, cacheKey)
-    if (existsSync(cachedPath)) {
-      // Write a minimal metadata file next to the cache so we know what
-      // it contains without parsing the full zip.
-      return cachedPath
-    }
+    if (existsSync(cachedPath)) return cachedPath
 
     try {
       mkdirSync(cachedPath, { recursive: true })
-      const ext = tool.downloadUrl.match(/\.(\w+)(?:\?|$)/)?.[1] ?? 'zip'
-      const dest = join(cachedPath, `${tool.fileName ?? tool.id}.${ext}`)
-      await this.downloadFile(tool.downloadUrl, dest)
-      if (tool.sha256) await verifySha256(dest, tool.sha256)
+      if (tool.downloadUrl) await this.fetchDownload(tool, cachedPath)
+      else await this.fetchFolder(tool, cachedPath)
       return cachedPath
     } catch (err) {
       console.warn(`[github-source:${this.id}] fetch(${tool.id}) failed:`, err)
       rmSync(cachedPath, { recursive: true, force: true }) // never cache an unverified or partial download
       return null
+    }
+  }
+
+  private async fetchDownload(tool: ToolManifest, cachedPath: string): Promise<void> {
+    const dest = join(cachedPath, downloadFileName(tool))
+    await this.downloadFile(tool.downloadUrl, dest)
+    if (tool.sha256) await verifySha256(dest, tool.sha256)
+    if (/\.zip$/i.test(dest)) {
+      extractZipSafe(dest, cachedPath)
+      rmSync(dest, { force: true })
+    }
+  }
+
+  /** Tools without a downloadUrl are stored as a folder in the repo. */
+  private async fetchFolder(tool: ToolManifest, cachedPath: string): Promise<void> {
+    const blobs = (await this.fetchTree()).filter((i) => i.type === 'blob').map((i) => i.path)
+
+    const hasFiles = (p: string): boolean => blobs.some((b) => b.startsWith(p + '/'))
+    const declared = tool.localSourcePath?.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    const byManifest = blobs
+      .filter((b) => b.endsWith('/tool.manifest.json'))
+      .map((b) => dirname(b))
+      .find((d) => basename(d) === tool.id)
+    const prefix = [declared, byManifest, tool.id].find((p) => p && hasFiles(p))
+    if (!prefix) throw new Error(`Folder for "${tool.id}" not found in ${this.owner}/${this.repo}@${this.branch}`)
+
+    const files = blobs.filter((b) => b.startsWith(prefix + '/'))
+    const root = resolve(cachedPath)
+    const jobs = files.map((path) => {
+      const dest = resolve(root, path.slice(prefix.length + 1))
+      if (!isInsideDir(root, dest)) throw new Error(`Unsafe path in repository tree: ${path}`)
+      return { path, dest }
+    })
+
+    for (let i = 0; i < jobs.length; i += FOLDER_FETCH_CONCURRENCY) {
+      await Promise.all(
+        jobs.slice(i, i + FOLDER_FETCH_CONCURRENCY).map(async ({ path, dest }) => {
+          mkdirSync(dirname(dest), { recursive: true })
+          await this.downloadFile(this.rawUrl(path), dest)
+        })
+      )
     }
   }
 

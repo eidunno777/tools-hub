@@ -45,6 +45,16 @@ export interface ToolKind {
   binary?: boolean
   /** Short "how to try it" hint shown after creation. */
   howToTest: string
+  /** Gotchas specific to this kind, for agents building the tool (scripting language, how it loads). */
+  notes?: string
+  /** Documentation links specific to this kind. Host-wide links live in HOST_KNOWLEDGE. */
+  docs?: string[]
+}
+
+export interface HostKnowledge {
+  /** Scripting language/API, how tools load, gotchas, for agents building tools for this host. */
+  notes: string
+  docs: string[]
 }
 
 export interface KindHost {
@@ -149,10 +159,20 @@ if __name__ == "__main__":
     main()
 `
 
+/**
+ * Cinema 4D plugin id used by the starter template. It sits in Maxon's development range, so it
+ * works for local testing but collides with every other unregistered plugin. validate_tool warns
+ * while a tool still uses it.
+ */
+export const C4D_PLUGIN_ID_PLACEHOLDER = 1000001
+
 const C4D_PLUGIN = `"""{name} — Cinema 4D plugin."""
 import c4d
 
-PLUGIN_ID = 1000001  # Register your own at https://developers.maxon.net/
+# TODO: PLACEHOLDER plugin id (development range, fine for local testing only).
+# Before sharing the plugin, register a unique id at https://developers.maxon.net/ (Plugin Cafe > plugin ID
+# registration) and replace the value below.
+PLUGIN_ID = ${C4D_PLUGIN_ID_PLACEHOLDER}
 
 
 class {pascal}Command(c4d.plugins.CommandData):
@@ -380,7 +400,7 @@ function hostTool(
   return { hostId, hostLabel, category: hostId, icon: 'box', requiresAppVersion }
 }
 
-export const TOOL_KINDS: ToolKind[] = [
+const BASE_KINDS: ToolKind[] = [
   // ── After Effects ──
   {
     ...AE,
@@ -719,6 +739,126 @@ export const TOOL_KINDS: ToolKind[] = [
     howToTest: 'Drop your .tox into the folder, install, then open the Palette in TouchDesigner.',
   },
 ]
+
+// ─── Host knowledge (for agents) ─────────────────────────────────────────────
+
+const ES3_NOTE =
+  'ExtendScript is ES3: use var and function expressions; no let, arrow functions, template strings, classes or destructuring. Array.map/forEach/filter/indexOf, Object.keys, String.trim and JSON are missing (write loops, or include a json2.js polyfill).'
+
+/** Scripting notes and documentation per built-in host id. */
+export const HOST_KNOWLEDGE: Record<string, HostKnowledge> = {
+  aftereffects: {
+    notes: `${ES3_NOTE} Wrap edits in app.beginUndoGroup()/endUndoGroup(). Layer, item and key indices are 1-based. Check "app.project.activeItem instanceof CompItem" before using the active comp. File and network access need Preferences > Scripting & Expressions > "Allow Scripts to Write Files and Access Network". Expressions are a separate JavaScript (ES6) engine from scripts.`,
+    docs: ['https://ae-scripting.docsforadobe.dev/', 'https://extendscript.docsforadobe.dev/'],
+  },
+  cinema4d: {
+    notes:
+      'Python 3 with the c4d module (R2023+). Call c4d.EventAdd() after changing the scene, and wrap edits in doc.StartUndo()/doc.EndUndo(). Scripts run from the Script Manager and re-run without restarting; .pyp plugins load at startup, so restart Cinema 4D after changing one. Plugin ids must be unique: register them at https://developers.maxon.net/. Headless runs use c4dpy.',
+    docs: ['https://developers.maxon.net/docs/py/', 'https://developers.maxon.net/'],
+  },
+  houdini: {
+    notes:
+      'Python 3 with the hou module (hython runs it headless). A package json adds the tool folder to HOUDINI_PATH, so layout matters: HDAs in otls/, Python in scripts/python/<package>/, shelf files in toolbar/. Wrap edits in "with hou.undos.group(...)". Do not use scripts/123.py or 456.py (only the first one on the path runs); use python<ver>libs/uiready.py for startup. Never raise from startup code.',
+    docs: ['https://www.sidefx.com/docs/houdini/hom/hou/index.html', 'https://www.sidefx.com/docs/houdini/ref/plugins.html'],
+  },
+  photoshop: {
+    notes: `${ES3_NOTE} Start scripts with "#target photoshop". Group edits into one undo step with app.activeDocument.suspendHistory("name", "fn()"). Use Action Manager code (executeAction, charIDToTypeID) for anything the DOM lacks. Set app.preferences.rulerUnits = Units.PIXELS before size maths and restore it afterwards. UXP plugins are a different format and not covered by this kind.`,
+    docs: ['https://developer.adobe.com/photoshop/', 'https://extendscript.docsforadobe.dev/'],
+  },
+  illustrator: {
+    notes: `${ES3_NOTE} Start scripts with "#target illustrator". Units are points. Check app.documents.length before touching app.activeDocument.`,
+    docs: ['https://ai-scripting.docsforadobe.dev/', 'https://extendscript.docsforadobe.dev/'],
+  },
+  blender: {
+    notes:
+      'Python (Blender bundles its own) with the bpy module. A legacy add-on is one module with a bl_info dict plus register()/unregister() that register and unregister every class; it must be enabled in Preferences > Add-ons. Operators need the right context for bpy.ops calls; prefer bpy.data when possible. Test headless with "blender --background --python-exit-code 1 --python script.py".',
+    docs: ['https://docs.blender.org/api/current/'],
+  },
+  unreal: {
+    notes:
+      'Editor scripting uses Python with the unreal module; enable the "Python Editor Script Plugin" in Edit > Plugins first. Native plugins are folders with a .uplugin json plus C++ or content, and C++ plugins must be compiled for the engine version. Scripts in Content/Python run via init_unreal.py at startup or from the Python console.',
+    docs: ['https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python', 'https://dev.epicgames.com/documentation/en-us/unreal-engine/plugins-in-unreal-engine'],
+  },
+  unity: {
+    notes:
+      'A .unitypackage is an archive Unity writes (Assets > Export Package); do not hand-write one. Put the real file in the tool folder. Editor scripts inside it are C# and must live in an Editor folder to stay out of builds.',
+    docs: ['https://docs.unity3d.com/Manual/AssetPackages.html'],
+  },
+  cavalry: {
+    notes:
+      'JavaScript (modern syntax is fine, unlike ExtendScript) using the global "api" object, e.g. api.getSelection(), api.get(layerId, attr), api.set(layerId, { attr: value }), api.create(type, name). Layers are addressed by string ids. Scripts appear in the Scripts menu after install.',
+    docs: ['https://docs.cavalry.scenegroup.co/'],
+  },
+  premiere: {
+    notes:
+      'A CEP panel: HTML/JS front end (CSInterface.js) talking to ExtendScript (ES3) in the host through evalScript. Unsigned panels only load with PlayerDebugMode enabled, which the hub sets. CSXS/manifest.xml must list the right Host Name ("PPRO") and a version range that includes the installed Premiere.',
+    docs: ['https://github.com/Adobe-CEP/CEP-Resources', 'https://ppro-scripting.docsforadobe.dev/'],
+  },
+  zbrush: {
+    notes:
+      'ZScript is its own text-based language, not JavaScript or Python: nested [Command, ...] blocks such as [IButton, "Title", "Tooltip", [Note, "hi"]]. Variables are declared with [VarSet, name, value]. Load it from ZScript > Load; edits need a reload.',
+    docs: ['https://docs.pixologic.com/user-guide/zscripting/'],
+  },
+  touchdesigner: {
+    notes:
+      'A .tox is a binary component saved from TouchDesigner (right-click a COMP > Save Component .tox); do not hand-write one. Python inside a .tox runs in TouchDesigner. Put the real file in the tool folder.',
+    docs: ['https://docs.derivative.ca/Palette', 'https://docs.derivative.ca/Python'],
+  },
+  figma: {
+    notes:
+      'A Figma plugin is manifest.json + code.js (sandboxed, no DOM, uses the figma API) + optional ui.html (iframe, talks to code.js with postMessage). Always call figma.closePlugin() or the plugin stays running. The starter manifest id is a placeholder: create a real one with Plugins > Development > New plugin. TypeScript must be compiled to code.js before it is imported.',
+    docs: ['https://www.figma.com/plugin-docs/'],
+  },
+  os: {
+    notes:
+      'Installer scripts run unattended from the tool folder with the user\'s permissions: no prompts, idempotent, exit 0 on success and non-zero with a message on stdout/stderr on failure. Use install.bat/.ps1 on Windows and install.sh on macOS. Anything that belongs to a known app should be a host/kind instead.',
+    docs: [],
+  },
+}
+
+/** Kind-specific gotchas, keyed by kind key. */
+const KIND_NOTES: Record<string, string> = {
+  'ae-script': 'Runs from File > Scripts. Scripts in Scripts/ run as plain scripts; keep logic in an IIFE so globals do not leak between runs.',
+  'ae-panel': 'Goes in "ScriptUI Panels" and shows under Window after a restart. Build the UI in a function that takes thisObj and reuses it when it is a Panel (see the starter).',
+  'ae-cep': 'HTML panel. Host name in CSXS/manifest.xml is "AEFT". Unsigned panels need PlayerDebugMode, which the hub sets. Panel talks to AE through CSInterface.evalScript (ExtendScript, ES3).',
+  'ae-preset': 'Binary .ffx saved from After Effects (Animation > Save Animation Preset). Cannot be authored as text.',
+  'ae-template': 'Binary project/template. Cannot be authored as text.',
+  'ae-plugin': 'Compiled native plug-in (.aex on Windows, .plugin on macOS). Cannot be authored as text.',
+  'c4d-script': 'Entry point is main(); the file name equals the tool id. Keep it importable: guard with if __name__ == "__main__".',
+  'c4d-plugin': 'A .pyp file registered with c4d.plugins.Register*Plugin. The plugin id must be unique (see the TODO in the starter). Restart Cinema 4D after changes; check the Console for registration errors.',
+  'houdini-package': 'The hub writes <id>.json next to the folder. Put HDAs in otls/ and Python modules in scripts/python/<snake_id>/. python<ver>libs/uiready.py runs once the UI is ready.',
+  'figma-plugin': 'Cannot be installed automatically; the user imports manifest.json via Plugins > Development > Import plugin from manifest.',
+  'os-installer': 'Provide install.bat for Windows and install.sh for macOS; platformInstaller in the manifest points at them.',
+  'photoshop-script': 'Runs from File > Scripts. Restart Photoshop once after the first install so it appears in the menu.',
+  'photoshop-actions': 'Binary .atn recorded in Photoshop. Cannot be authored as text.',
+  'photoshop-brushes': 'Binary .abr exported from Photoshop. Cannot be authored as text.',
+  'photoshop-patterns': 'Binary .pat exported from Photoshop. Cannot be authored as text.',
+  'illustrator-script': 'Runs from File > Scripts. Restart Illustrator once after the first install so it appears in the menu.',
+  'blender-addon': 'File name is the snake_case id and is the Python module name, so it must be a valid identifier. Keep bl_info at module top level. Unregister classes in reverse order.',
+  'unreal-plugin': 'Folder name must match the .uplugin file name (PascalCase id). Add Source/ for C++ modules or Content/ for assets.',
+  'unreal-python': 'A module under Content/Python. Name it init_unreal.py to run automatically at editor startup.',
+  'unity-package': 'Binary export from Unity. Cannot be authored as text.',
+  'cavalry-script': 'Single .js file in the Cavalry scripts folder.',
+  'premiere-cep': 'HTML panel. Host name in CSXS/manifest.xml is "PPRO". Needs PlayerDebugMode for unsigned panels.',
+  'zbrush-script': 'Plain-text ZScript (.txt). Load via ZScript > Load.',
+  'touchdesigner-palette': 'Binary .tox saved from TouchDesigner. Cannot be authored as text.',
+}
+
+/** Documentation links that apply to one kind rather than the whole host. */
+const KIND_DOCS: Record<string, string[]> = {
+  'ae-cep': ['https://github.com/Adobe-CEP/CEP-Resources'],
+  'ae-panel': ['https://extendscript.docsforadobe.dev/user-interface-tools/'],
+}
+
+export function getHostKnowledge(hostId: string): HostKnowledge | undefined {
+  return HOST_KNOWLEDGE[hostId]
+}
+
+export const TOOL_KINDS: ToolKind[] = BASE_KINDS.map((k) => ({
+  ...k,
+  ...(KIND_NOTES[k.key] ? { notes: KIND_NOTES[k.key] } : {}),
+  ...(KIND_DOCS[k.key] ? { docs: KIND_DOCS[k.key] } : {}),
+}))
 
 // ─── Lookups ─────────────────────────────────────────────────────────────────
 

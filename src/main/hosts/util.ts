@@ -6,6 +6,10 @@ import type { HostInstall } from './types'
 export const isWin = process.platform === 'win32'
 export const isMac = process.platform === 'darwin'
 
+export function hasOwn(o: object, k: string): boolean {
+  return Object.prototype.hasOwnProperty.call(o, k)
+}
+
 export function programFiles(): string[] {
   const dirs = [process.env['ProgramFiles'] ?? 'C:\\Program Files']
   const x86 = process.env['ProgramFiles(x86)']

@@ -33,9 +33,9 @@ Required fields: `id`, `name`, `description`, `category`, `toolType`, `version`,
 
 When the user asks to change a tool that already exists, do not create a new one.
 
-1. Find its folder: the tool whose `tool.manifest.json` has the matching `id` (with MCP, call `get_tool`).
+1. Find its folder: the tool whose `tool.manifest.json` has the matching `id` (with MCP, call `get_tool`, optionally with `paths` to limit the files, or `read_file` for one file; `get_install_status` says whether it is installed).
 2. Edit the files in place. Keep the `id`, the folder name and `version` exactly as they are. Do not make a copy.
-3. Keep the manifest valid. With MCP, `update_tool` writes the files, validates them and keeps the version.
+3. Keep the manifest valid. With MCP, `update_tool` writes the files, validates them and keeps the version. For a small change pass `patches` (`{ path, find, replace }`, where `find` must match exactly once) instead of the whole file. `update_tool` snapshots the tool first, so `revert_tool` undoes a bad change. `validate_tool` also lints the payload (ES3 for .jsx, a Python syntax check for .py/.pyp); fix what it reports, and use `test_tool` to run Blender, Houdini or Cinema 4D tools headless when those apps are installed.
 4. Leave other tools alone. Do not bump `version`; Publish does that.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto Tools Hub, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.
@@ -98,6 +98,128 @@ Use the `Kind` column to choose. `{id}` stands for the manifest id.
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
+
+## Host notes
+
+### After Effects
+
+ExtendScript is ES3: use var and function expressions; no let, arrow functions, template strings, classes or destructuring. Array.map/forEach/filter/indexOf, Object.keys, String.trim and JSON are missing (write loops, or include a json2.js polyfill). Wrap edits in app.beginUndoGroup()/endUndoGroup(). Layer, item and key indices are 1-based. Check "app.project.activeItem instanceof CompItem" before using the active comp. File and network access need Preferences > Scripting & Expressions > "Allow Scripts to Write Files and Access Network". Expressions are a separate JavaScript (ES6) engine from scripts.
+
+- `ae-script`: Runs from File > Scripts. Scripts in Scripts/ run as plain scripts; keep logic in an IIFE so globals do not leak between runs.
+- `ae-panel`: Goes in "ScriptUI Panels" and shows under Window after a restart. Build the UI in a function that takes thisObj and reuses it when it is a Panel (see the starter).
+- `ae-cep`: HTML panel. Host name in CSXS/manifest.xml is "AEFT". Unsigned panels need PlayerDebugMode, which the hub sets. Panel talks to AE through CSInterface.evalScript (ExtendScript, ES3).
+- `ae-preset`: Binary .ffx saved from After Effects (Animation > Save Animation Preset). Cannot be authored as text.
+- `ae-template`: Binary project/template. Cannot be authored as text.
+- `ae-plugin`: Compiled native plug-in (.aex on Windows, .plugin on macOS). Cannot be authored as text.
+
+Docs: https://ae-scripting.docsforadobe.dev/, https://extendscript.docsforadobe.dev/, https://extendscript.docsforadobe.dev/user-interface-tools/, https://github.com/Adobe-CEP/CEP-Resources
+
+### Cinema 4D
+
+Python 3 with the c4d module (R2023+). Call c4d.EventAdd() after changing the scene, and wrap edits in doc.StartUndo()/doc.EndUndo(). Scripts run from the Script Manager and re-run without restarting; .pyp plugins load at startup, so restart Cinema 4D after changing one. Plugin ids must be unique: register them at https://developers.maxon.net/. Headless runs use c4dpy.
+
+- `c4d-script`: Entry point is main(); the file name equals the tool id. Keep it importable: guard with if __name__ == "__main__".
+- `c4d-plugin`: A .pyp file registered with c4d.plugins.Register*Plugin. The plugin id must be unique (see the TODO in the starter). Restart Cinema 4D after changes; check the Console for registration errors.
+
+Docs: https://developers.maxon.net/docs/py/, https://developers.maxon.net/
+
+### Houdini
+
+Python 3 with the hou module (hython runs it headless). A package json adds the tool folder to HOUDINI_PATH, so layout matters: HDAs in otls/, Python in scripts/python/<package>/, shelf files in toolbar/. Wrap edits in "with hou.undos.group(...)". Do not use scripts/123.py or 456.py (only the first one on the path runs); use python<ver>libs/uiready.py for startup. Never raise from startup code.
+
+- `houdini-package`: The hub writes <id>.json next to the folder. Put HDAs in otls/ and Python modules in scripts/python/<snake_id>/. python<ver>libs/uiready.py runs once the UI is ready.
+
+Docs: https://www.sidefx.com/docs/houdini/hom/hou/index.html, https://www.sidefx.com/docs/houdini/ref/plugins.html
+
+### Figma
+
+A Figma plugin is manifest.json + code.js (sandboxed, no DOM, uses the figma API) + optional ui.html (iframe, talks to code.js with postMessage). Always call figma.closePlugin() or the plugin stays running. The starter manifest id is a placeholder: create a real one with Plugins > Development > New plugin. TypeScript must be compiled to code.js before it is imported.
+
+- `figma-plugin`: Cannot be installed automatically; the user imports manifest.json via Plugins > Development > Import plugin from manifest.
+
+Docs: https://www.figma.com/plugin-docs/
+
+### Photoshop
+
+ExtendScript is ES3: use var and function expressions; no let, arrow functions, template strings, classes or destructuring. Array.map/forEach/filter/indexOf, Object.keys, String.trim and JSON are missing (write loops, or include a json2.js polyfill). Start scripts with "#target photoshop". Group edits into one undo step with app.activeDocument.suspendHistory("name", "fn()"). Use Action Manager code (executeAction, charIDToTypeID) for anything the DOM lacks. Set app.preferences.rulerUnits = Units.PIXELS before size maths and restore it afterwards. UXP plugins are a different format and not covered by this kind.
+
+- `photoshop-script`: Runs from File > Scripts. Restart Photoshop once after the first install so it appears in the menu.
+- `photoshop-actions`: Binary .atn recorded in Photoshop. Cannot be authored as text.
+- `photoshop-brushes`: Binary .abr exported from Photoshop. Cannot be authored as text.
+- `photoshop-patterns`: Binary .pat exported from Photoshop. Cannot be authored as text.
+
+Docs: https://developer.adobe.com/photoshop/, https://extendscript.docsforadobe.dev/
+
+### Illustrator
+
+ExtendScript is ES3: use var and function expressions; no let, arrow functions, template strings, classes or destructuring. Array.map/forEach/filter/indexOf, Object.keys, String.trim and JSON are missing (write loops, or include a json2.js polyfill). Start scripts with "#target illustrator". Units are points. Check app.documents.length before touching app.activeDocument.
+
+- `illustrator-script`: Runs from File > Scripts. Restart Illustrator once after the first install so it appears in the menu.
+
+Docs: https://ai-scripting.docsforadobe.dev/, https://extendscript.docsforadobe.dev/
+
+### Blender
+
+Python (Blender bundles its own) with the bpy module. A legacy add-on is one module with a bl_info dict plus register()/unregister() that register and unregister every class; it must be enabled in Preferences > Add-ons. Operators need the right context for bpy.ops calls; prefer bpy.data when possible. Test headless with "blender --background --python-exit-code 1 --python script.py".
+
+- `blender-addon`: File name is the snake_case id and is the Python module name, so it must be a valid identifier. Keep bl_info at module top level. Unregister classes in reverse order.
+
+Docs: https://docs.blender.org/api/current/
+
+### Unreal Engine
+
+Editor scripting uses Python with the unreal module; enable the "Python Editor Script Plugin" in Edit > Plugins first. Native plugins are folders with a .uplugin json plus C++ or content, and C++ plugins must be compiled for the engine version. Scripts in Content/Python run via init_unreal.py at startup or from the Python console.
+
+- `unreal-plugin`: Folder name must match the .uplugin file name (PascalCase id). Add Source/ for C++ modules or Content/ for assets.
+- `unreal-python`: A module under Content/Python. Name it init_unreal.py to run automatically at editor startup.
+
+Docs: https://dev.epicgames.com/documentation/en-us/unreal-engine/scripting-the-unreal-editor-using-python, https://dev.epicgames.com/documentation/en-us/unreal-engine/plugins-in-unreal-engine
+
+### Unity
+
+A .unitypackage is an archive Unity writes (Assets > Export Package); do not hand-write one. Put the real file in the tool folder. Editor scripts inside it are C# and must live in an Editor folder to stay out of builds.
+
+- `unity-package`: Binary export from Unity. Cannot be authored as text.
+
+Docs: https://docs.unity3d.com/Manual/AssetPackages.html
+
+### Cavalry
+
+JavaScript (modern syntax is fine, unlike ExtendScript) using the global "api" object, e.g. api.getSelection(), api.get(layerId, attr), api.set(layerId, { attr: value }), api.create(type, name). Layers are addressed by string ids. Scripts appear in the Scripts menu after install.
+
+- `cavalry-script`: Single .js file in the Cavalry scripts folder.
+
+Docs: https://docs.cavalry.scenegroup.co/
+
+### Premiere Pro
+
+A CEP panel: HTML/JS front end (CSInterface.js) talking to ExtendScript (ES3) in the host through evalScript. Unsigned panels only load with PlayerDebugMode enabled, which the hub sets. CSXS/manifest.xml must list the right Host Name ("PPRO") and a version range that includes the installed Premiere.
+
+- `premiere-cep`: HTML panel. Host name in CSXS/manifest.xml is "PPRO". Needs PlayerDebugMode for unsigned panels.
+
+Docs: https://github.com/Adobe-CEP/CEP-Resources, https://ppro-scripting.docsforadobe.dev/
+
+### ZBrush
+
+ZScript is its own text-based language, not JavaScript or Python: nested [Command, ...] blocks such as [IButton, "Title", "Tooltip", [Note, "hi"]]. Variables are declared with [VarSet, name, value]. Load it from ZScript > Load; edits need a reload.
+
+- `zbrush-script`: Plain-text ZScript (.txt). Load via ZScript > Load.
+
+Docs: https://docs.pixologic.com/user-guide/zscripting/
+
+### TouchDesigner
+
+A .tox is a binary component saved from TouchDesigner (right-click a COMP > Save Component .tox); do not hand-write one. Python inside a .tox runs in TouchDesigner. Put the real file in the tool folder.
+
+- `touchdesigner-palette`: Binary .tox saved from TouchDesigner. Cannot be authored as text.
+
+Docs: https://docs.derivative.ca/Palette, https://docs.derivative.ca/Python
+
+### Other
+
+Installer scripts run unattended from the tool folder with the user's permissions: no prompts, idempotent, exit 0 on success and non-zero with a message on stdout/stderr on failure. Use install.bat/.ps1 on Windows and install.sh on macOS. Anything that belongs to a known app should be a host/kind instead.
+
+- `os-installer`: Provide install.bat for Windows and install.sh for macOS; platformInstaller in the manifest points at them.
 
 ## Using this with a chat-only AI (ChatGPT, Claude.ai)
 
@@ -166,5 +288,6 @@ Available kinds:
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
+
 Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: Tools Hub installs the tool automatically.
 ```

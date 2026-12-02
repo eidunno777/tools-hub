@@ -1,15 +1,18 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'fs'
 import { dirname, isAbsolute, join, relative } from 'path'
 import { homedir } from 'os'
 import type { AppVersion, ToolManifest } from '../../shared/types'
 import type { HubSettings } from '../../shared/settings-types'
-import { getKind, listKindHosts, kindsForHost } from '../../shared/tool-kinds'
+import { getHostKnowledge, getKind, kindForManifest, listKindHosts, kindsForHost } from '../../shared/tool-kinds'
 import { hostDefToKinds, type HostTestResult } from '../../shared/host-defs'
 import { buildSpecMarkdown } from '../../shared/ai-spec'
 import { scanForManifests, validateManifest } from './catalog-scanner'
 import { MANIFEST_FILE, createTool, readRawManifest, validateToolDir, writeRawManifest } from './tool-publisher'
-import { listToolFiles } from './tool-files'
-import { readEditFiles, updateToolFiles, type IncomingFile } from './tool-update'
+import { listToolFiles, loadToolIgnore, resolveInsideToolDir } from './tool-files'
+import { applyToolUpdate, planToolUpdate, readEditFiles, type IncomingFile } from './tool-update'
+import { validatePayload } from './payload-validation'
+import { headlessTargetFor, runHeadlessTest } from './headless-test'
+import { listSnapshots, revertTool, snapshotTool } from './tool-snapshots'
 import { inferTool, invalidKeysFromErrors, repairManifest } from './tool-inferrer'
 import { detectApps } from './app-detector'
 import { detectGenericHosts } from '../hosts/registry'
@@ -132,7 +135,7 @@ export const MCP_TOOLS = [
   {
     name: 'list_hosts',
     description:
-      'Lists supported host apps (After Effects, Cinema 4D, Blender, and any custom hosts from hosts/*.json), the tool kinds each supports, and which are installed on this machine. Also returns problems found in host files. If the app the user wants is not listed, add it with create_host.',
+      'Lists supported host apps (After Effects, Cinema 4D, Blender, and any custom hosts from hosts/*.json), the tool kinds each supports, and which are installed on this machine. Each host (and kind) carries "notes" (scripting language/API, how tools load, gotchas) and "docs" links: read them before writing code for it. Also returns problems found in host files. If the app the user wants is not listed, add it with create_host.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -188,7 +191,8 @@ export const MCP_TOOLS = [
   },
   {
     name: 'list_tools',
-    description: 'Lists tools in the user workspace and shared folders with id, name, version and location.',
+    description:
+      'Lists tools in the user workspace and shared folders with id, name, version, location, host app, kind and install state (installed / update_available / not_installed; "unknown" when Tools Hub is not running).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -220,7 +224,41 @@ export const MCP_TOOLS = [
   {
     name: 'get_tool',
     description:
-      'Reads an existing tool: its manifest, location and the text of its files. Call this before changing a tool, then use update_tool.',
+      'Reads an existing tool: its manifest, location and the text of its files. Call this before changing a tool, then use update_tool. Pass "paths" to get the contents of only some files (the full path list is always returned).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        toolId: { type: 'string' },
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Only return contents of these files. Each entry is an exact path, a folder ending in "/", or a pattern with * and ** (e.g. "scripts/**/*.py").',
+        },
+      },
+      required: ['toolId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_file',
+    description:
+      'Reads one file inside a tool folder (any tool in the workspace or shared folders), for files too large for get_tool or to read part of a file. Paths outside the tool folder, and files the hub never stores (.env, node_modules...), are refused.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        toolId: { type: 'string' },
+        path: { type: 'string', description: 'Path relative to the tool folder.' },
+        offset: { type: 'number', description: 'Byte offset to start at. Default 0.' },
+        maxBytes: { type: 'number', description: 'Most bytes to return (default 131072, max 1048576).' },
+      },
+      required: ['toolId', 'path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_install_status',
+    description:
+      'Reports whether a tool is installed, where (per host app version), which version, whether it is a live link, and whether an update is available. Requires the Tools Hub app to be running.',
     inputSchema: {
       type: 'object',
       properties: { toolId: { type: 'string' } },
@@ -231,7 +269,7 @@ export const MCP_TOOLS = [
   {
     name: 'update_tool',
     description:
-      'Changes an existing workspace tool in place: writes the given files (full contents), validates the result and keeps the tool id and version. Files you do not list stay as they are. Shared-folder tools cannot be changed this way; the user makes an editable copy with "Edit with AI" in Tools Hub.',
+      'Changes an existing workspace tool in place: writes the given files (full contents) and/or applies find/replace patches, validates the result (manifest and payload) and keeps the tool id and version. Files you do not list stay as they are. The tool is snapshotted first, so revert_tool can undo the change. Shared-folder tools cannot be changed this way; the user makes an editable copy with "Edit with AI" in Tools Hub.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -245,6 +283,16 @@ export const MCP_TOOLS = [
             required: ['path', 'content'],
           },
         },
+        patches: {
+          type: 'array',
+          description:
+            'Small edits to existing text files, applied after "files". "find" must match exactly once in the file (add surrounding lines to make it unique), otherwise the whole update fails and nothing is written.',
+          items: {
+            type: 'object',
+            properties: { path: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' } },
+            required: ['path', 'find', 'replace'],
+          },
+        },
         manifest: { type: 'object', description: 'Manifest fields to merge over the current manifest. id and version cannot be changed.' },
       },
       required: ['toolId'],
@@ -254,12 +302,40 @@ export const MCP_TOOLS = [
   {
     name: 'validate_tool',
     description:
-      'Checks a tool against the manifest schema and re-detects its type from the files. Returns errors, warnings and suggested fixes. Pass fix=true to apply safe fixes (fills missing or invalid manifest fields only).',
+      'Checks a tool against the manifest schema, re-detects its type from the files and checks the payload: an ES3 lint for .jsx (let, arrow functions, template strings, ES5+ library calls ExtendScript lacks), a Python syntax check for .py/.pyp (when Python is installed locally), and the Cinema 4D template plugin id. Returns errors, warnings and suggested fixes. Pass fix=true to apply safe fixes (fills missing or invalid manifest fields only).',
     inputSchema: {
       type: 'object',
       properties: {
         toolId: { type: 'string' },
         fix: { type: 'boolean', description: 'Apply the suggested manifest fixes.' },
+      },
+      required: ['toolId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'test_tool',
+    description:
+      'Runs a workspace tool in the host app\'s headless interpreter (Houdini: hython, Blender: blender --background, Cinema 4D: c4dpy) and returns stdout, stderr and any Python errors. If the binary is not found, or the host has no headless mode (After Effects, Photoshop, ...), it says so and nothing runs. The tool\'s code executes on this machine.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        toolId: { type: 'string' },
+        timeoutSeconds: { type: 'number', description: 'Stop the run after this long (default 60, max 300).' },
+      },
+      required: ['toolId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'revert_tool',
+    description:
+      'Undoes the last update_tool (or drop-back change) by restoring the newest snapshot of a workspace tool. The current state is snapshotted first, so calling it again swaps back. Up to 5 snapshots are kept per tool. Pass list=true to see the snapshots without changing anything.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        toolId: { type: 'string' },
+        list: { type: 'boolean', description: 'Only list the available snapshots.' },
       },
       required: ['toolId'],
       additionalProperties: false,
@@ -323,9 +399,17 @@ async function listHosts(deps: McpDeps): Promise<unknown> {
             notes: custom.get(h.id)!.def.notes,
             docs: custom.get(h.id)!.def.docs,
           }
-        : {}),
+        : { notes: getHostKnowledge(h.id)?.notes, docs: getHostKnowledge(h.id)?.docs }),
       installed: hostInstalls(h.id, apps, generic).map((a) => ({ name: a.name, path: a.path })),
-      kinds: kindsForHost(h.id).map((k) => ({ key: k.key, label: k.label, toolType: k.toolType, summary: k.summary, afterInstall: k.howToTest })),
+      kinds: kindsForHost(h.id).map((k) => ({
+        key: k.key,
+        label: k.label,
+        toolType: k.toolType,
+        summary: k.summary,
+        afterInstall: k.howToTest,
+        ...(k.notes ? { notes: k.notes } : {}),
+        ...(k.docs ? { docs: k.docs } : {}),
+      })),
     })),
     issues: loaded.issues.map((i) => ({ file: i.file, errors: i.errors })),
   }
@@ -444,17 +528,133 @@ async function createToolHandler(deps: McpDeps, args: Record<string, unknown>): 
 
 const GET_TOOL_MAX_FILE_BYTES = 128 * 1024
 
+/** Matches a tool-relative path against exact paths, "folder/" prefixes and * / ** patterns. */
+function pathMatcher(patterns: string[]): (rel: string) => boolean {
+  const tests = patterns.map((raw) => {
+    const p = raw.replace(/\\/g, '/').replace(/^\.?\/+/, '')
+    if (p.endsWith('/')) return (rel: string) => rel.startsWith(p)
+    if (!/[*?]/.test(p)) return (rel: string) => rel === p
+    const re = new RegExp(
+      '^' +
+        p
+          .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*\*\//g, '\u0001')
+          .replace(/\*\*/g, '\u0002')
+          .replace(/\*/g, '[^/]*')
+          .replace(/\?/g, '[^/]')
+          .replace(/\u0001/g, '(?:.*/)?')
+          .replace(/\u0002/g, '.*') +
+        '$'
+    )
+    return (rel: string) => re.test(rel)
+  })
+  return (rel) => tests.some((t) => t(rel))
+}
+
+const READ_FILE_DEFAULT_BYTES = 128 * 1024
+const READ_FILE_MAX_BYTES = 1024 * 1024
+
+async function readFileHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const id = str(args, 'toolId')
+  const tool = (await listLocalTools(readSettingsFile(deps.userDataDir))).find((t) => t.manifest.id === id)
+  if (!tool) throw new ToolError(`No tool with id "${id}" found in the workspace or folder sources. Call list_tools.`)
+
+  const rel = str(args, 'path').replace(/\\/g, '/').replace(/^\.?\/+/, '')
+  const abs = resolveInsideToolDir(tool.dir, rel)
+  if (!abs) throw new ToolError(`Path "${rel}" is outside the tool folder.`)
+  if (rel !== '.hubignore' && loadToolIgnore(tool.dir).ignores(rel, false)) {
+    throw new ToolError(`"${rel}" is one of the files the hub never stores (secrets, build output, editor folders), so it cannot be read.`)
+  }
+  let size: number
+  try {
+    const st = statSync(abs)
+    if (!st.isFile()) throw new ToolError(`"${rel}" is not a file.`)
+    size = st.size
+  } catch (err) {
+    if (err instanceof ToolError) throw err
+    throw new ToolError(`No file "${rel}" in tool "${id}". Call get_tool to see its paths.`)
+  }
+
+  const offset = Math.min(Math.max(Math.floor(Number(args.offset) || 0), 0), size)
+  const want = Math.min(Math.max(Math.floor(Number(args.maxBytes) || READ_FILE_DEFAULT_BYTES), 1), READ_FILE_MAX_BYTES)
+  const length = Math.min(want, size - offset)
+  const buf = Buffer.alloc(length)
+  const fd = openSync(abs, 'r')
+  try {
+    readSync(fd, buf, 0, length, offset)
+  } finally {
+    closeSync(fd)
+  }
+  if (buf.includes(0)) return { toolId: id, path: rel, size, binary: true, note: 'Binary file; contents not shown.' }
+  return { toolId: id, path: rel, size, offset, bytes: length, truncated: offset + length < size, content: buf.toString('utf-8') }
+}
+
+const NOT_RUNNING_HINT = 'unknown (Tools Hub is not running)'
+
+/** Install state of every tool from the running app, or null when it is not reachable. */
+async function fetchInstallStates(deps: McpDeps): Promise<Map<string, Record<string, unknown>> | null> {
+  try {
+    const res = await deps.bridge.call('get_install_status', {}, 15_000)
+    if (!Array.isArray(res)) return null
+    return new Map(res.filter((r) => r && typeof r.toolId === 'string').map((r) => [r.toolId as string, r as Record<string, unknown>]))
+  } catch {
+    return null
+  }
+}
+
+async function listToolsHandler(deps: McpDeps): Promise<unknown> {
+  const tools = await listLocalTools(readSettingsFile(deps.userDataDir))
+  const states = tools.length ? await fetchInstallStates(deps) : null
+  return tools.map((t) => {
+    const kind = kindForManifest(t.manifest)
+    const status = states?.get(t.manifest.id)
+    return {
+      id: t.manifest.id,
+      name: t.manifest.name,
+      version: t.manifest.version,
+      toolType: t.manifest.toolType,
+      host: kind?.hostId ?? t.manifest.host ?? t.manifest.category,
+      kind: kind?.key ?? null,
+      location: t.source,
+      dir: t.dir,
+      installState: states ? ((status?.state as string | undefined) ?? 'not_installed') : NOT_RUNNING_HINT,
+      ...(status
+        ? {
+            installedVersion: status.installedVersion,
+            updateAvailable: status.updateAvailable === true,
+            linked: status.linked === true,
+          }
+        : {}),
+    }
+  })
+}
+
+async function getInstallStatusHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const id = str(args, 'toolId')
+  const res = await bridgeCall(deps, 'get_install_status', { toolId: id })
+  const status = Array.isArray(res) ? res[0] : res
+  if (!status) throw new ToolError(`Tools Hub returned no status for "${id}".`)
+  return status
+}
+
 async function getToolHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
   const id = str(args, 'toolId')
   const tool = (await listLocalTools(readSettingsFile(deps.userDataDir))).find((t) => t.manifest.id === id)
   if (!tool) throw new ToolError(`No tool with id "${id}" found in the workspace or folder sources. Call list_tools.`)
+
+  const patterns = Array.isArray(args.paths) ? args.paths : undefined
+  if (patterns && patterns.some((p) => typeof p !== 'string' || !p.trim())) throw new ToolError('"paths" must be an array of non-empty strings.')
+  const matches = patterns ? pathMatcher(patterns as string[]) : null
+  const all = readEditFiles(tool.dir, GET_TOOL_MAX_FILE_BYTES)
+  const shown = matches ? all.filter((f) => matches(f.path)) : all
   return {
     toolId: id,
     location: tool.source,
     dir: tool.dir,
     manifest: readRawManifest(tool.dir),
-    files: readEditFiles(tool.dir, GET_TOOL_MAX_FILE_BYTES).map((f) =>
-      f.text === undefined ? { path: f.path, size: f.size, note: 'binary or too large to show' } : { path: f.path, size: f.size, content: f.text }
+    ...(matches ? { allPaths: all.map((f) => f.path), matched: shown.length } : {}),
+    files: shown.map((f) =>
+      f.text === undefined ? { path: f.path, size: f.size, note: 'binary or too large to show (use read_file for part of it)' } : { path: f.path, size: f.size, content: f.text }
     ),
     next: tool.source === 'workspace' ? 'Change it with update_tool, then validate_tool.' : 'This is a shared-folder tool. Ask the user to use "Edit with AI" in Tools Hub to make an editable copy first.',
   }
@@ -473,35 +673,149 @@ async function updateToolHandler(deps: McpDeps, args: Record<string, unknown>): 
     )
   }
 
-  const incoming: IncomingFile[] = []
+  const normRel = (p: string): string => p.replace(/\\/g, '/').replace(/^\.?\/+/, '')
+  const contents = new Map<string, string>()
   const files = Array.isArray(args.files) ? (args.files as Array<{ path?: unknown; content?: unknown }>) : []
   for (const f of files) {
     if (typeof f.path !== 'string' || typeof f.content !== 'string') throw new ToolError('Each file needs string "path" and "content".')
-    if (f.path.replace(/\\/g, '/') === MANIFEST_FILE) throw new ToolError('Use the "manifest" argument to change manifest fields.')
-    const content = f.content
-    incoming.push({ rel: f.path, read: () => Buffer.from(content) })
+    if (normRel(f.path) === MANIFEST_FILE) throw new ToolError('Use the "manifest" argument to change manifest fields.')
+    contents.set(f.path, f.content)
   }
+
+  const patches = Array.isArray(args.patches) ? (args.patches as Array<{ path?: unknown; find?: unknown; replace?: unknown }>) : []
+  patches.forEach((p, i) => {
+    const label = `Patch ${i + 1}${typeof p.path === 'string' ? ` (${p.path})` : ''}`
+    if (typeof p.path !== 'string' || typeof p.find !== 'string' || typeof p.replace !== 'string') {
+      throw new ToolError(`${label}: each patch needs string "path", "find" and "replace".`)
+    }
+    if (normRel(p.path) === MANIFEST_FILE) throw new ToolError(`${label}: use the "manifest" argument to change manifest fields.`)
+    // Patches see earlier files/patches in this call, so several can build on each other.
+    const key = [...contents.keys()].find((k) => normRel(k) === normRel(p.path as string)) ?? p.path
+    let text = contents.get(key)
+    if (text === undefined) {
+      const abs = resolveInsideToolDir(tool.dir, normRel(p.path))
+      if (!abs) throw new ToolError(`${label}: path is outside the tool folder.`)
+      let data: Buffer
+      try {
+        data = readFileSync(abs)
+      } catch {
+        throw new ToolError(`${label}: no file "${p.path}" in the tool. Use "files" to create a new file.`)
+      }
+      if (data.includes(0)) throw new ToolError(`${label}: "${p.path}" is a binary file and cannot be patched.`)
+      text = data.toString('utf-8')
+    }
+    contents.set(key, applyPatch(text, p.find, p.replace, label))
+  })
+
+  const incoming: IncomingFile[] = [...contents].map(([rel, content]) => ({ rel, read: () => Buffer.from(content) }))
   if (args.manifest && typeof args.manifest === 'object') {
     const merged = { ...(readRawManifest(tool.dir) ?? {}), ...(args.manifest as Record<string, unknown>) }
     incoming.push({ rel: MANIFEST_FILE, read: () => Buffer.from(JSON.stringify(merged)) })
   }
-  if (incoming.length === 0) throw new ToolError('Nothing to update. Pass "files" and/or "manifest".')
+  if (incoming.length === 0) throw new ToolError('Nothing to update. Pass "files", "patches" and/or "manifest".')
 
-  const res = updateToolFiles(tool.dir, incoming)
-  if (!res.ok) throw new ToolError(res.details?.length ? `${res.error} ${res.details.join('; ')}` : res.error)
+  const plan = planToolUpdate(tool.dir, incoming)
+  if (!plan.ok) throw new ToolError(plan.details?.length ? `${plan.error} ${plan.details.join('; ')}` : plan.error)
 
-  signalRescan(deps.userDataDir)
+  let changed = 0
+  let snapshot: { id: string; createdAt: string } | undefined
+  if (plan.writes.length > 0) {
+    // Snapshot first so revert_tool can undo this change; if that fails, change nothing.
+    try {
+      const s = snapshotTool(id, tool.dir, deps.userDataDir)
+      snapshot = { id: s.id, createdAt: s.createdAt }
+    } catch (err) {
+      throw new ToolError(`Could not snapshot the tool before changing it, so nothing was changed: ${(err as Error).message}`)
+    }
+    const applied = applyToolUpdate(tool.dir, plan.writes)
+    if (!applied.ok) throw new ToolError(applied.details?.length ? `${applied.error} ${applied.details.join('; ')}` : applied.error)
+    changed = applied.changed
+    signalRescan(deps.userDataDir)
+  }
+
   const report = validateToolDir(tool.dir)
+  const manifest = readRawManifest(tool.dir)
+  const payload = validatePayload(tool.dir, manifest)
+  const errors = [...report.errors, ...payload.errors]
   return {
     toolId: id,
-    changed: res.changed,
-    skippedPaths: res.skipped,
-    version: res.manifest.version,
-    valid: report.errors.length === 0,
-    errors: report.errors,
-    warnings: report.warnings,
+    changed,
+    skippedPaths: plan.skipped,
+    version: manifest?.version,
+    valid: errors.length === 0,
+    errors,
+    warnings: [...report.warnings, ...payload.warnings],
+    ...(snapshot ? { snapshot, undo: 'Call revert_tool to undo this change.' } : {}),
     next: 'Call validate_tool if there are errors. Workspace tools installed as a live link show the change straight away; otherwise call dev_install to reinstall. Do not publish unless the user asks.',
   }
+}
+
+function countOccurrences(text: string, needle: string): number {
+  let n = 0
+  for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + needle.length)) n++
+  return n
+}
+
+/** Replace the one place `find` occurs. Line endings are matched leniently (agents write \n, Windows files often use \r\n). */
+function applyPatch(text: string, find: string, replace: string, label: string): string {
+  if (!find) throw new ToolError(`${label}: "find" is empty.`)
+  let needle = find
+  let withText = replace
+  let n = countOccurrences(text, needle)
+  if (n === 0 && text.includes('\r\n') && !find.includes('\r\n')) {
+    needle = find.replace(/\n/g, '\r\n')
+    withText = replace.replace(/\r?\n/g, '\r\n')
+    n = countOccurrences(text, needle)
+  }
+  if (n === 0) throw new ToolError(`${label}: the "find" text was not found. Copy it exactly from the file (get_tool or read_file), including whitespace.`)
+  if (n > 1) throw new ToolError(`${label}: the "find" text matches ${n} places. Add surrounding lines so it matches exactly once.`)
+  const at = text.indexOf(needle)
+  return text.slice(0, at) + withText + text.slice(at + needle.length)
+}
+
+async function revertToolHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const id = str(args, 'toolId')
+  const tool = (await listLocalTools(readSettingsFile(deps.userDataDir))).find((t) => t.manifest.id === id && t.source === 'workspace')
+  if (!tool) throw new ToolError(`No workspace tool with id "${id}". Only workspace tools have snapshots. Call list_tools.`)
+
+  const snapshots = listSnapshots(id, deps.userDataDir).map((s) => ({ id: s.id, createdAt: s.createdAt, files: s.fileCount }))
+  if (args.list === true) return { toolId: id, snapshots }
+
+  const res = revertTool(id, tool.dir, deps.userDataDir)
+  if (!res.ok) throw new ToolError(res.error)
+  signalRescan(deps.userDataDir)
+  const report = validateToolDir(tool.dir)
+  const payload = validatePayload(tool.dir, readRawManifest(tool.dir))
+  return {
+    toolId: id,
+    restoredFrom: { id: res.restoredFrom.id, createdAt: res.restoredFrom.createdAt },
+    previousStateSnapshot: res.previous.id,
+    filesRestored: res.written,
+    filesRemoved: res.removed,
+    valid: report.errors.length + payload.errors.length === 0,
+    errors: [...report.errors, ...payload.errors],
+    warnings: [...report.warnings, ...payload.warnings],
+    next: 'Call revert_tool again to undo this revert.',
+  }
+}
+
+async function testToolHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const s = readSettingsFile(deps.userDataDir)
+  const id = str(args, 'toolId')
+  const tool = (await listLocalTools(s)).find((t) => t.manifest.id === id && t.source === 'workspace')
+  if (!tool) throw new ToolError(`No workspace tool with id "${id}". test_tool only runs workspace tools. Call list_tools.`)
+
+  const manifest = readRawManifest(tool.dir) ?? {}
+  const target = headlessTargetFor(manifest)
+  let installs: AppVersion[] = []
+  if (target) {
+    const overrides = s.hostOverrides ?? {}
+    installs = hostInstalls(target.host, detectApps(overrides), await detectGenericHosts(overrides)).sort((a, b) =>
+      b.year.localeCompare(a.year, undefined, { numeric: true })
+    )
+  }
+  const seconds = Number(args.timeoutSeconds)
+  return { toolId: id, ...(await runHeadlessTest({ toolId: id, toolDir: tool.dir, manifest, installs, timeoutMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined })) }
 }
 
 async function validateToolHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
@@ -546,11 +860,14 @@ async function validateToolHandler(deps: McpDeps, args: Record<string, unknown>)
   }
 
   const after = applied.length ? validateToolDir(tool.dir) : report
+  const payload = validatePayload(tool.dir, applied.length ? readRawManifest(tool.dir) : raw)
+  const errors = [...after.errors, ...payload.errors]
   return {
     toolId: id,
-    valid: after.errors.length === 0,
-    errors: after.errors,
-    warnings,
+    valid: errors.length === 0,
+    errors,
+    warnings: [...warnings, ...payload.warnings],
+    payloadChecks: payload.checks,
     detected: { kindKey: inferred.kindKey ?? null, confidence: inferred.confidence, reasons: inferred.reasons },
     suggestedFixes,
     applied,
@@ -585,27 +902,24 @@ export async function callTool(deps: McpDeps, name: string, args: Record<string,
         return textResult(await createHostHandler(deps, args))
       case 'validate_host':
         return textResult(await validateHostHandler(deps, args))
-      case 'list_tools': {
-        const tools = await listLocalTools(readSettingsFile(deps.userDataDir))
-        return textResult(
-          tools.map((t) => ({
-            id: t.manifest.id,
-            name: t.manifest.name,
-            version: t.manifest.version,
-            toolType: t.manifest.toolType,
-            location: t.source,
-            dir: t.dir,
-          }))
-        )
-      }
+      case 'list_tools':
+        return textResult(await listToolsHandler(deps))
       case 'create_tool':
         return textResult(await createToolHandler(deps, args))
       case 'get_tool':
         return textResult(await getToolHandler(deps, args))
+      case 'read_file':
+        return textResult(await readFileHandler(deps, args))
+      case 'get_install_status':
+        return textResult(await getInstallStatusHandler(deps, args))
       case 'update_tool':
         return textResult(await updateToolHandler(deps, args))
       case 'validate_tool':
         return textResult(await validateToolHandler(deps, args))
+      case 'test_tool':
+        return textResult(await testToolHandler(deps, args))
+      case 'revert_tool':
+        return textResult(await revertToolHandler(deps, args))
       case 'dev_install':
         return textResult(await bridgeCall(deps, 'dev_install', { toolId: str(args, 'toolId'), appPath: str(args, 'appPath', false) || undefined }, 5 * 60_000))
       case 'publish_tool':
@@ -637,7 +951,7 @@ export async function handleRpc(deps: McpDeps, msg: JsonRpcRequest): Promise<Jso
         capabilities: { tools: {} },
         serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
         instructions:
-          'Create tools for creative apps in the Tools Hub workspace. Call list_hosts, then create_tool, then validate_tool. If the host app is not listed (any software with a tools/plugins/skills folder), look it up with find_app and check_paths, then add it with create_host. Follow the afterInstall of each kind when telling the user how to try a tool. To change an existing tool call get_tool, then update_tool (never create a copy). Use publish_tool only when the user asks to share.',
+          'Create tools for creative apps in the Tools Hub workspace. Call list_hosts, then create_tool, then validate_tool. If the host app is not listed (any software with a tools/plugins/skills folder), look it up with find_app and check_paths, then add it with create_host. Follow the afterInstall of each kind when telling the user how to try a tool. list_hosts carries the scripting notes and docs: read them before writing code. To change an existing tool call get_tool (or read_file for one file), then update_tool with files or small find/replace patches (never create a copy); it snapshots first, so revert_tool undoes a bad change. validate_tool also lints the payload (ES3 for .jsx, Python syntax); test_tool runs Houdini, Blender and Cinema 4D tools headless. get_install_status tells whether a tool is installed. Use publish_tool only when the user asks to share.',
       })
     }
     case 'ping':

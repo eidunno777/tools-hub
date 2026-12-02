@@ -25,8 +25,19 @@ export interface ToolSource {
   githubRepo?: string
   /** Optional branch to read from (defaults to the repo's default branch). */
   githubBranch?: string
-  /** Optional personal access token for private repos. */
+  /**
+   * Optional personal access token for private repos. In memory (main process)
+   * this is the decrypted value; on disk it is stored as `githubTokenEnc`.
+   * Renderer-facing settings omit it (see `hasGithubToken`).
+   * When writing: `undefined` keeps the stored token, `''` clears it.
+   */
   githubToken?: string
+  /** On disk only: token encrypted with Electron safeStorage (base64). */
+  githubTokenEnc?: string
+  /** True when the token is stored in plaintext because encryption was unavailable. */
+  githubTokenInsecure?: boolean
+  /** Renderer-facing: a token is stored (its value is never sent). */
+  hasGithubToken?: boolean
   /** Optional display label shown in the Settings panel. */
   label?: string
   /** Whether the hub should include this source in its next scan. */

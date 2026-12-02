@@ -1,6 +1,23 @@
 import { readdirSync, existsSync } from 'fs'
 import { join } from 'path'
-import type { HostAdapter, HostInstall } from './types'
+import type { HostDef } from '../../shared/host-defs'
+import type { HostInstall } from './types'
+import { defineBuiltinHost } from './builtin'
+
+/**
+ * Illustrator only loads File > Scripts from `<app>/Presets/<locale>/Scripts`.
+ * Adobe documents no per-user scripts folder, so there is no user-level default
+ * (unlike Photoshop); installs into Program Files go through the admin prompt.
+ * The locale folder is found by the `resolve` hook.
+ */
+export const ILLUSTRATOR_DEF: HostDef = {
+  id: 'illustrator',
+  displayName: 'Illustrator',
+  targets: {
+    scripts: { path: '{installPath}/Presets/en_US/Scripts' },
+    plugins: { path: '{installPath}/Plug-ins' },
+  },
+}
 
 function getAdobeBase(): string {
   if (process.platform === 'win32') {
@@ -26,12 +43,11 @@ function scanInstalls(): HostInstall[] {
 }
 
 function resolveScriptsDir(installPath: string): string {
-  // Illustrator scripts live in Presets/<locale>/Scripts. Prefer en_US, fall back to first locale dir.
+  // Prefer en_US, fall back to the first locale folder that exists.
   const presetsBase = join(installPath, 'Presets')
   if (existsSync(presetsBase)) {
     try {
-      const locales = readdirSync(presetsBase, { withFileTypes: true })
-        .filter((e) => e.isDirectory())
+      const locales = readdirSync(presetsBase, { withFileTypes: true }).filter((e) => e.isDirectory())
       const preferred = locales.find((e) => /en[_-]US/i.test(e.name)) ?? locales[0]
       if (preferred) return join(presetsBase, preferred.name, 'Scripts')
     } catch { /* fall through */ }
@@ -39,10 +55,7 @@ function resolveScriptsDir(installPath: string): string {
   return join(installPath, 'Presets', 'en_US', 'Scripts')
 }
 
-export const IllustratorAdapter: HostAdapter = {
-  id: 'illustrator',
-  displayName: 'Illustrator',
-
+export const IllustratorAdapter = defineBuiltinHost(ILLUSTRATOR_DEF, {
   async detect(overrides = {}): Promise<HostInstall[]> {
     if (overrides['illustrator']) {
       const p = overrides['illustrator']
@@ -54,14 +67,8 @@ export const IllustratorAdapter: HostAdapter = {
     return scanInstalls()
   },
 
-  resolveTarget(target: string, install: HostInstall): string | null {
-    switch (target) {
-      case 'scripts':
-        return resolveScriptsDir(install.installPath)
-      case 'plugins':
-        return join(install.installPath, 'Plug-ins')
-      default:
-        return null
-    }
+  resolve(target, install) {
+    if (target === 'scripts') return install.installPath ? resolveScriptsDir(install.installPath) : null
+    return undefined
   },
-}
+})

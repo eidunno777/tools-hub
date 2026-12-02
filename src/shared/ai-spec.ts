@@ -8,7 +8,7 @@
  *
  * Pure (no node/electron imports) so the renderer can use it too.
  */
-import { allKinds, buildManifestForKind, buildStarterFiles, getKind, kindsForHost, listKindHosts, type ToolKind } from './tool-kinds'
+import { allKinds, buildManifestForKind, buildStarterFiles, getHostKnowledge, getKind, kindsForHost, listKindHosts, type ToolKind } from './tool-kinds'
 import { HubConfig } from './hub.config'
 
 const PLACEHOLDER = {
@@ -33,6 +33,26 @@ export function buildKindTable(kinds: ToolKind[] = allKinds()): string {
     '|---|---|---|---|---|---|',
     ...rows,
   ].join('\n')
+}
+
+/**
+ * Scripting notes, gotchas and documentation links for built-in hosts, so an agent knows the language
+ * and API before writing a tool. Limited to `hostIds` when given.
+ */
+export function buildHostNotes(hostIds?: string[], heading = '## Host notes'): string {
+  const hosts = listKindHosts().filter((h) => !hostIds || hostIds.includes(h.id))
+  const blocks: string[] = []
+  for (const h of hosts) {
+    const knowledge = getHostKnowledge(h.id)
+    if (!knowledge) continue
+    const lines = [`### ${h.label}`, '', knowledge.notes]
+    const kindNotes = kindsForHost(h.id).filter((k) => k.notes)
+    if (kindNotes.length) lines.push('', ...kindNotes.map((k) => `- \`${k.key}\`: ${k.notes}`))
+    const docs = [...new Set([...knowledge.docs, ...kindsForHost(h.id).flatMap((k) => k.docs ?? [])])]
+    if (docs.length) lines.push('', `Docs: ${docs.join(', ')}`)
+    blocks.push(lines.join('\n'))
+  }
+  return blocks.length ? `${heading}\n\n${blocks.join('\n\n')}` : ''
 }
 
 const MANIFEST_RULES = `## Manifest rules (\`tool.manifest.json\`)
@@ -64,9 +84,9 @@ const EDITING_RULES = `## Editing an existing tool
 
 When the user asks to change a tool that already exists, do not create a new one.
 
-1. Find its folder: the tool whose \`tool.manifest.json\` has the matching \`id\` (with MCP, call \`get_tool\`).
+1. Find its folder: the tool whose \`tool.manifest.json\` has the matching \`id\` (with MCP, call \`get_tool\`, optionally with \`paths\` to limit the files, or \`read_file\` for one file; \`get_install_status\` says whether it is installed).
 2. Edit the files in place. Keep the \`id\`, the folder name and \`version\` exactly as they are. Do not make a copy.
-3. Keep the manifest valid. With MCP, \`update_tool\` writes the files, validates them and keeps the version.
+3. Keep the manifest valid. With MCP, \`update_tool\` writes the files, validates them and keeps the version. For a small change pass \`patches\` (\`{ path, find, replace }\`, where \`find\` must match exactly once) instead of the whole file. \`update_tool\` snapshots the tool first, so \`revert_tool\` undoes a bad change. \`validate_tool\` also lints the payload (ES3 for .jsx, a Python syntax check for .py/.pyp); fix what it reports, and use \`test_tool\` to run Blender, Houdini or Cinema 4D tools headless when those apps are installed.
 4. Leave other tools alone. Do not bump \`version\`; Publish does that.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.`
@@ -116,6 +136,8 @@ ${HOST_RULES}
 Use the \`Kind\` column to choose. \`{id}\` stands for the manifest id.
 
 ${buildKindTable()}
+
+${buildHostNotes()}
 `
 }
 
@@ -227,6 +249,7 @@ export function buildChatPrompt(opts: ChatPromptOptions = {}): string {
 
   const hostKinds = !kind && opts.hostId ? kindsForHost(opts.hostId) : []
   const hostLabel = hostKinds[0]?.hostLabel
+  const promptHostId = kind?.hostId ?? (hostKinds.length ? opts.hostId : undefined)
   const target = kind
     ? `I want a tool for ${kind.hostLabel}: ${kind.label}. ${kind.summary}`
     : opts.hostId === 'os'
@@ -258,6 +281,7 @@ Rules:
 ${MANIFEST_RULES}
 
 ${kind ? buildKindExample(kind.key, idSpec) : hostKinds.length === 1 ? buildKindExample(hostKinds[0].key, idSpec) : `Available kinds:\n\n${buildKindTable(hostKinds.length ? hostKinds : allKinds())}${hostKinds.length ? `\n\nExample (copy the exact field names, e.g. \`installDetection.method\`, not \`type\`):\n\n${buildKindExample(hostKinds[0].key, idSpec)}` : ''}`}
+${promptHostId ? buildHostNotes([promptHostId], `## Notes for ${hostLabel ?? kind?.hostLabel ?? 'this app'}`) + '\n' : ''}
 Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: ${HubConfig.productName} installs the tool automatically.`
 }
 

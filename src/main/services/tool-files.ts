@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'fs'
-import { join } from 'path'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
+import { isAbsolute, join, relative } from 'path'
 
 /**
  * Files and folders never copied when publishing or hashing a tool. These are
@@ -171,6 +171,26 @@ export function copyToolDir(src: string, dest: string, matcher: IgnoreMatcher = 
     count++
   }
   return count
+}
+
+/**
+ * Absolute path of `rel` inside `toolDir`, or null when it would escape the folder (absolute path,
+ * drive letter, `..`, or a symlink/junction pointing outside). Existing targets are checked after
+ * resolving links; missing ones are checked lexically.
+ */
+export function resolveInsideToolDir(toolDir: string, rel: string): string | null {
+  const norm = rel.replace(/\\/g, '/').replace(/^\/+/, '')
+  if (!norm || /^[a-zA-Z]:/.test(norm) || norm.includes('\0') || norm.split('/').some((s) => s === '..' || s === '')) return null
+  const target = join(toolDir, ...norm.split('/'))
+  const lexical = relative(toolDir, target)
+  if (!lexical || lexical.startsWith('..') || isAbsolute(lexical)) return null
+  try {
+    const realRel = relative(realpathSync(toolDir), realpathSync(target))
+    if (!realRel || realRel.startsWith('..') || isAbsolute(realRel)) return null
+  } catch {
+    /* target does not exist yet: the lexical check is all there is */
+  }
+  return target
 }
 
 export function isDirectory(p: string): boolean {
