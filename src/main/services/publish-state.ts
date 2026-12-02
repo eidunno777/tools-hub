@@ -38,6 +38,15 @@ export function getPublishRecord(stateDir: string, toolId: string): PublishRecor
   return loadPublishState(stateDir)[toolId]
 }
 
+export function removePublishRecord(stateDir: string, toolId: string): void {
+  const state = loadPublishState(stateDir)
+  if (!(toolId in state)) return
+  delete state[toolId]
+  const tmp = join(stateDir, `${FILE}.tmp`)
+  writeFileSync(tmp, JSON.stringify(state, null, 2))
+  renameSync(tmp, join(stateDir, FILE))
+}
+
 export function savePublishRecord(stateDir: string, rec: PublishRecord): void {
   const state = loadPublishState(stateDir)
   state[rec.toolId] = rec

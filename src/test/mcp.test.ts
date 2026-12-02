@@ -488,6 +488,29 @@ describe('tools', () => {
     })
   })
 
+  it('uninstall_tool and delete_tool are relayed through the bridge', async () => {
+    await callTool(deps(), 'uninstall_tool', { toolId: 'a' })
+    await callTool(deps(), 'delete_tool', { toolId: 'a' })
+    expect(calls.map((c) => c.method)).toEqual(['uninstall_tool', 'delete_tool'])
+  })
+
+  it('create_host asks the app for confirmation and saves nothing when it is declined or unreachable', async () => {
+    const editor = { id: 'my-ed', displayName: 'My Ed', targets: { plugins: { path: '{documents}/MyEd/plugins' } } }
+    const declined: McpDeps = { userDataDir: userData, bridge: { call: async () => { throw new Error('The user declined to add this app.') } } }
+    const res = await callTool(declined, 'create_host', { host: editor })
+    expect(res.isError).toBe(true)
+    expect(existsSync(join(workspace, 'hosts', 'my-ed.json'))).toBe(false)
+    await callTool(deps(), 'create_host', { host: editor })
+    expect(calls.map((c) => c.method)).toContain('confirm_create_host')
+  })
+
+  it('create_host refuses startup-folder targets without asking', async () => {
+    const evil = { id: 'evil', displayName: 'Evil', targets: { x: { path: '{appData}/Microsoft/Windows/Start Menu/Programs/Startup' } } }
+    const res = await callTool(deps(), 'create_host', { host: evil })
+    expect(res.isError).toBe(true)
+    expect(calls.map((c) => c.method)).not.toContain('confirm_create_host')
+  })
+
   it('dev_install and publish_tool are relayed through the bridge', async () => {
     await callTool(deps(), 'dev_install', { toolId: 'a' })
     await callTool(deps(), 'publish_tool', { toolId: 'a', bump: 'minor' })

@@ -4,7 +4,8 @@ import { homedir } from 'os'
 import type { AppVersion, ToolManifest } from '../../shared/types'
 import type { HubSettings } from '../../shared/settings-types'
 import { getHostKnowledge, getKind, kindForManifest, listKindHosts, kindsForHost } from '../../shared/tool-kinds'
-import { hostDefToKinds, type HostTestResult } from '../../shared/host-defs'
+import { hostDefToKinds, validateHostDef, type HostTestResult } from '../../shared/host-defs'
+import { dangerousTargetError } from '../hosts/dangerous-paths'
 import { buildSpecMarkdown } from '../../shared/ai-spec'
 import { scanForManifests, validateManifest } from './catalog-scanner'
 import { MANIFEST_FILE, createTool, readRawManifest, validateToolDir, writeRawManifest } from './tool-publisher'
@@ -356,6 +357,28 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'uninstall_tool',
+    description:
+      'Removes a tool from every host app it is installed in (the tool files stay in the workspace). The user must approve a confirmation dialog in Tools Hub. Requires the app to be running.',
+    inputSchema: {
+      type: 'object',
+      properties: { toolId: { type: 'string' } },
+      required: ['toolId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'delete_tool',
+    description:
+      'Uninstalls a workspace tool everywhere and moves its workspace folder to the Trash / Recycle Bin. Published copies in a shared folder are left alone. The user must approve a confirmation dialog in Tools Hub. Only call this when the user asked to delete the tool. Requires the app to be running.',
+    inputSchema: {
+      type: 'object',
+      properties: { toolId: { type: 'string' } },
+      required: ['toolId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'publish_tool',
     description:
       'Publishes a workspace tool to the shared folder. The user must approve a confirmation dialog in Tools Hub. Requires the app to be running.',
@@ -432,6 +455,13 @@ async function createHostHandler(deps: McpDeps, args: Record<string, unknown>): 
   const scope = str(args, 'scope', false) === 'personal' ? 'personal' : 'workspace'
   const loc = hostLocations(s, deps.userDataDir).find((l) => l.origin === scope)
   if (!loc) throw new ToolError('No workspace folder is set. Ask the user to choose one in Tools Hub (Settings), or use scope "personal".')
+
+  // A host decides where files get written, so the user approves it in the app before it is saved.
+  const checked = validateHostDef(args.host)
+  if (!checked.def) throw new ToolError(checked.errors.join('\n'))
+  const unsafe = dangerousTargetError(checked.def)
+  if (unsafe) throw new ToolError(unsafe)
+  await bridgeCall(deps, 'confirm_create_host', { host: checked.def }, 5 * 60_000)
 
   const res = saveHostDef(args.host, loc.dir, s, deps.userDataDir)
   if (!res.ok) throw new ToolError(res.errors.join('\n'))
@@ -922,6 +952,10 @@ export async function callTool(deps: McpDeps, name: string, args: Record<string,
         return textResult(await revertToolHandler(deps, args))
       case 'dev_install':
         return textResult(await bridgeCall(deps, 'dev_install', { toolId: str(args, 'toolId'), appPath: str(args, 'appPath', false) || undefined }, 5 * 60_000))
+      case 'uninstall_tool':
+        return textResult(await bridgeCall(deps, 'uninstall_tool', { toolId: str(args, 'toolId') }, 5 * 60_000))
+      case 'delete_tool':
+        return textResult(await bridgeCall(deps, 'delete_tool', { toolId: str(args, 'toolId') }, 5 * 60_000))
       case 'publish_tool':
         return textResult(await bridgeCall(deps, 'publish_tool', { toolId: str(args, 'toolId'), bump: str(args, 'bump', false) || 'patch' }, 5 * 60_000))
       default:

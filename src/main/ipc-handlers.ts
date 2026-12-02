@@ -4,13 +4,13 @@ import { join, basename } from 'path'
 import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
-import { getLinkedToolIds } from './services/install-ledger'
+import { getLinkedToolIds, removeLedgerEntry } from './services/install-ledger'
 import { installLocations } from './services/install-location'
 import { revealFigmaManifest } from './services/install-strategies/figma-plugin'
 import { appVersionsFor, appDisplayName } from '../shared/app-versions'
 import { detectApps } from './services/app-detector'
 import { extractAppIcons } from './services/app-icons'
-import { detectGenericHosts } from './hosts/registry'
+import { detectGenericHosts, hostVersionLabel } from './hosts/registry'
 import { deleteHostFile, hostsSnapshot, pathToTemplate, saveHostDef, testHostDef } from './hosts/custom-hosts'
 import { suggestHostFolders } from './hosts/host-discovery'
 import { addKnownApp } from './hosts/known-apps'
@@ -18,7 +18,10 @@ import type { HostsSnapshot, HostSaveResult, HostSuggestion, HostTestResult } fr
 import { uninstallTool } from './services/tool-uninstaller'
 import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater'
 import { formatPreview, previewScripts } from './services/script-preview'
-import { allowScripts, isScriptAllowed, scriptContentHash } from './services/script-allowlist'
+import { allowScripts, forgetAllowedScripts, isScriptAllowed, scriptContentHash } from './services/script-allowlist'
+import { deleteToolEverywhere, uninstallEverywhere, type DeleteDeps, type DeleteTarget } from './services/tool-deleter'
+import { getPublishRecord, removePublishRecord } from './services/publish-state'
+import { listSnapshots, revertTool } from './services/tool-snapshots'
 import { loadSettings, redactSettings, saveSettings } from './services/settings-store'
 import { detectCloudRoots, suggestedSharedFolder } from './services/cloud-folders'
 import { buildSource } from './sources/source-registry'
@@ -585,19 +588,95 @@ export function registerIpcHandlers(): void {
     const cat = loadCatalog()
     const tool = cat.tools.find((t) => t.id === toolId)
     if (!win || !tool) return
-    const apps = await ensureDetectedApps()
-    const installed = (s?: string) => s === 'installed' || s === 'update_available'
-    const targets: Array<string | undefined> = tool.requiresAppVersion
-      ? Object.entries(checkPerVersionStatus(tool, apps, cat))
-          .filter(([, s]) => installed(s))
-          .map(([p]) => p)
-      : installed(checkInstallStatus(tool, apps, cat))
-        ? [undefined]
-        : []
+    const targets = installedTargets(tool, await ensureDetectedApps(), cat).map((t) => t.appPath)
     for (const appPath of targets) {
       const r = await performInstall(win, toolId, appPath)
       if (r.success && r.note) notifyInstallNote(win, tool.name, r.note)
     }
+  }
+
+  /** Every host location a tool is currently installed in (one per app version for versioned hosts). */
+  function installedTargets(tool: ToolManifest, apps: DetectedApps, cat: Catalog): DeleteTarget[] {
+    const installed = (s?: string): boolean => s === 'installed' || s === 'update_available'
+    if (tool.requiresAppVersion) {
+      return Object.entries(checkPerVersionStatus(tool, apps, cat))
+        .filter(([, s]) => installed(s))
+        .map(([appPath]) => ({ appPath, label: hostVersionLabel(appPath) || basename(appPath) }))
+    }
+    return installed(checkInstallStatus(tool, apps, cat)) ? [{ label: tool.name }] : []
+  }
+
+  const ownDeleteDeps = (): DeleteDeps => ({
+    uninstall: uninstallTool,
+    trash: (p) => shell.trashItem(p),
+    cleanup: (toolId) => {
+      const userData = app.getPath('userData')
+      removeLedgerEntry(toolId)
+      removePublishRecord(userData, toolId)
+      forgetAllowedScripts(userData, toolId)
+      const seen = readSeen()
+      if (seen) writeSeen(seen.path, seen.ids.filter((id) => id !== toolId))
+    },
+  })
+
+  const finishToolChange = async (win: BrowserWindow | null, message: string, toolName: string): Promise<void> => {
+    catalog = null
+    await runDriveScan(true)
+    if (win && !win.isDestroyed()) notifyInstallNote(win, toolName, message)
+  }
+
+  /**
+   * Remove a tool from every host it is installed in. With `deleteFolder` (workspace tools only) the
+   * workspace folder then goes to the Trash. `byAi` words the confirmation for an MCP request.
+   */
+  async function removeToolFlow(
+    toolId: string,
+    opts: { deleteFolder: boolean; byAi?: boolean; win?: BrowserWindow | null }
+  ): Promise<{ ok: boolean; message: string; uninstalledFrom: string[]; cancelled?: boolean }> {
+    const cat = loadCatalog()
+    const tool = cat.tools.find((t) => t.id === toolId)
+    if (!tool) return { ok: false, message: `No tool with id "${toolId}".`, uninstalledFrom: [] }
+    const isWorkspace = tool._sourceType === 'workspace' && !!tool._toolDir
+    if (opts.deleteFolder && !isWorkspace) {
+      return { ok: false, message: 'Only workspace tools can be deleted. Shared-folder and GitHub tools can be uninstalled.', uninstalledFrom: [] }
+    }
+
+    const apps = await ensureDetectedApps()
+    const targets = installedTargets(tool, apps, cat)
+    const where = installLocations(tool, apps)
+    const publish = opts.deleteFolder ? getPublishRecord(app.getPath('userData'), toolId) : undefined
+    const lines = [
+      targets.length ? `Uninstalls from:\n${(where.length ? where.map((l) => `  ${l.path}`) : targets.map((t) => `  ${t.label}`)).join('\n')}` : 'It is not installed in any app.',
+      ...(opts.deleteFolder ? [`\nMoves this folder to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}:\n  ${tool._toolDir}`] : []),
+      ...(publish && existsSync(publish.targetPath) ? [`\nA published copy exists at ${publish.targetPath}. It is left alone, so teammates keep it.`] : []),
+    ]
+    const win = opts.win ?? BrowserWindow.getAllWindows()[0] ?? null
+    win?.show()
+    const verb = opts.deleteFolder ? 'Delete' : 'Uninstall'
+    const box: Electron.MessageBoxOptions = {
+      type: 'warning',
+      buttons: [verb, 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: opts.byAi ? `${verb} requested by an AI assistant` : `${verb} tool`,
+      message: `${opts.byAi ? 'An AI assistant wants to ' + verb.toLowerCase() : verb} "${tool.name}"${opts.byAi ? '' : '?'}`,
+      detail: lines.join('\n'),
+    }
+    const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box)
+    if (response !== 0) return { ok: false, message: `The user declined to ${verb.toLowerCase()} the tool.`, uninstalledFrom: [], cancelled: true }
+
+    const deps = ownDeleteDeps()
+    if (!opts.deleteFolder) {
+      const r = await uninstallEverywhere(tool, targets, deps)
+      if (r.ok) removeLedgerEntry(toolId)
+      const message = r.ok ? `Uninstalled "${tool.name}".` : `Could not uninstall from: ${r.failures.map((f) => `${f.label} (${f.error})`).join('; ')}`
+      await finishToolChange(win, message, tool.name)
+      return { ok: r.ok, message, uninstalledFrom: r.uninstalled }
+    }
+    const out = await deleteToolEverywhere(tool, tool._toolDir ?? null, targets, deps)
+    const message = out.ok ? `Deleted "${tool.name}". The folder is in the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}.` : (out.error ?? 'Delete failed.')
+    await finishToolChange(win, message, tool.name)
+    return { ok: out.ok, message, uninstalledFrom: out.uninstalled }
   }
 
   async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string, userInitiated = false): Promise<InstallResult> {
@@ -703,6 +782,28 @@ export function registerIpcHandlers(): void {
       const dir = tool._toolDir
       items.push({ type: 'separator' }, { label: 'Open Tool Source Folder', click: () => void shell.openPath(dir) })
     }
+    if (tool._sourceType === 'workspace' && tool._toolDir) {
+      const dir = tool._toolDir
+      const userData = app.getPath('userData')
+      const snapshots = listSnapshots(toolId, userData)
+      items.push(
+        { type: 'separator' },
+        {
+          label: 'Revert to Previous Version',
+          enabled: snapshots.length > 0,
+          click: () => {
+            const win = BrowserWindow.fromWebContents(event.sender)
+            const res = revertTool(toolId, dir, userData)
+            if (win) notifyInstallNote(win, tool.name, res.ok ? 'Reverted to the previous version.' : (res.error ?? 'Could not revert.'))
+            if (res.ok) void relinkIfInstalled(toolId).then(() => runDriveScan(true))
+          },
+        },
+        {
+          label: 'Delete Tool...',
+          click: () => void removeToolFlow(toolId, { deleteFolder: true, win: BrowserWindow.fromWebContents(event.sender) }),
+        }
+      )
+    }
     Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
   })
 
@@ -795,6 +896,7 @@ export function registerIpcHandlers(): void {
       return performInstall(win, toolId, appPath)
     },
     relinkIfInstalled,
+    removeTool: (toolId, deleteFolder) => removeToolFlow(toolId, { deleteFolder, byAi: true }),
     rescan: async () => {
       // Wait out any scan already running so the fresh result isn't clobbered.
       scanInFlight = true

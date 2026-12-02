@@ -61,6 +61,7 @@ import {
 } from './services/tool-publisher'
 import type { Catalog, DetectedApps, ToolManifest } from '../shared/types'
 import { getToolInstallStatus } from './services/install-status'
+import { snapshotTool } from './services/tool-snapshots'
 import type { BumpKind } from '../shared/semver'
 import { getPublishRecord } from './services/publish-state'
 
@@ -75,6 +76,8 @@ interface Deps {
   install: (toolId: string, appPath?: string) => Promise<{ success: boolean; error?: string }>
   /** Reinstall wherever the tool is already installed (swaps a copy for a live link). */
   relinkIfInstalled: (toolId: string) => Promise<void>
+  /** Uninstall everywhere (and, for workspace tools, trash the folder) after the user confirms in the app. */
+  removeTool: (toolId: string, deleteFolder: boolean) => Promise<{ ok: boolean; message: string; uninstalledFrom: string[]; cancelled?: boolean }>
 }
 
 function context(): AuthoringContext {
@@ -183,6 +186,34 @@ function startMcpIntegration(
       const res = (await runPublish(toolId, bump, false)) as { ok: boolean } & Record<string, unknown>
       if (!res.ok) throw new Error(String(res.error ?? 'Publish failed.'))
       return { published: true, version: res.version, previousVersion: res.previousVersion, targetPath: res.targetPath }
+    },
+    uninstall_tool: async (p) => {
+      const res = await deps.removeTool(String(p.toolId ?? ''), false)
+      if (!res.ok) throw new Error(res.message)
+      return { uninstalled: true, from: res.uninstalledFrom, message: res.message }
+    },
+    delete_tool: async (p) => {
+      const res = await deps.removeTool(String(p.toolId ?? ''), true)
+      if (!res.ok) throw new Error(res.message)
+      return { deleted: true, from: res.uninstalledFrom, message: res.message }
+    },
+    confirm_create_host: async (p) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win?.show()
+      const host = (p.host ?? {}) as { id?: unknown; displayName?: unknown; targets?: Record<string, { path?: unknown }> }
+      const targets = Object.entries(host.targets ?? {}).map(([name, t]) => `  ${name}: ${JSON.stringify(t?.path)}`)
+      const opts: Electron.MessageBoxOptions = {
+        type: 'question',
+        buttons: ['Add app', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Add app requested by an AI assistant',
+        message: `An AI assistant wants to add "${String(host.displayName ?? host.id ?? 'a new app')}" to Tools Hub.`,
+        detail: `Tools for this app will be written to:\n${targets.join('\n') || '  (no targets)'}\n\nOnly continue if these folders look right.`,
+      }
+      const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+      if (response !== 0) throw new Error('The user declined to add this app.')
+      return { confirmed: true }
     },
     dev_install: async (p) => {
       const toolId = String(p.toolId ?? '')
@@ -401,6 +432,11 @@ export function registerAuthoringHandlers(deps: Deps): void {
   ipcMain.handle('update-tool-files', async (_e, req: UpdateToolRequest): Promise<UpdateToolResponse> => {
     const t = workspaceTool(deps, req.toolId)
     if (!t?._toolDir) return fail('not_found', 'Only tools in your workspace can be updated.')
+    try {
+      snapshotTool(t.id, t._toolDir, app.getPath('userData'))
+    } catch {
+      /* an undo point is best-effort */
+    }
     const res = replaceToolFiles({ path: req.path, toolDir: t._toolDir })
     if (res.ok) await deps.rescan()
     return res
