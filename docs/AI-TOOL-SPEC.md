@@ -36,7 +36,7 @@ When the user asks to change a tool that already exists, do not create a new one
 1. Find its folder: the tool whose `tool.manifest.json` has the matching `id` (with MCP, call `get_tool`, optionally with `paths` to limit the files, or `read_file` for one file; `get_install_status` says whether it is installed).
 2. Edit the files in place. Keep the `id`, the folder name and `version` exactly as they are. Do not make a copy.
 3. Keep the manifest valid. With MCP, `update_tool` writes the files, validates them and keeps the version. For a small change pass `patches` (`{ path, find, replace }`, where `find` must match exactly once) instead of the whole file. `update_tool` snapshots the tool first, so `revert_tool` undoes a bad change. `validate_tool` also lints the payload (ES3 for .jsx, a Python syntax check for .py/.pyp); fix what it reports, and use `test_tool` to run Blender, Houdini or Cinema 4D tools headless when those apps are installed.
-4. Leave other tools alone. Do not bump `version`; Publish does that.
+4. Leave other tools alone. Do not bump `version`; Publish does that. Never call `delete_tool` or `uninstall_tool` unless the user asked to remove the tool.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto Tools Hub, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.
 

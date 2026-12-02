@@ -16,6 +16,8 @@ What a connected agent can do beyond create/validate/install:
 - **Check the payload.** `validate_tool` lints `.jsx` for ES3 problems (`let`, arrow functions, template strings, classes, destructuring are errors; `const`, `Array.map`/`forEach`, `JSON`, trailing commas are warnings) and syntax-checks `.py`/`.pyp` when Python is installed. A Cinema 4D plugin still using the template id `1000001` gets a warning: register a unique id at Maxon's developer site (Plugin Cafe) before sharing.
 - **Run it.** `test_tool` runs Houdini (`hython`), Blender (`--background`) and Cinema 4D (`c4dpy`) tools headless and returns output and tracebacks, or says why it cannot.
 - **Undo.** `update_tool` snapshots the tool first (last 5 kept in the app data folder under `snapshots/<id>/`). `revert_tool` restores the latest one and is itself undoable; `revert_tool` with `list: true` shows the history.
+- **Remove.** `uninstall_tool` removes a tool from every app it is installed in; `delete_tool` also moves the workspace folder to the Trash/Recycle Bin (published copies are left alone). Both need the user to confirm in Tools Hub, so only call them when the user asked. The same actions are in a tool's right-click menu (**Delete Tool...**, **Revert to Previous Version**).
+- **Approvals.** Tools Hub asks before an unattended install runs installer scripts (`os_tool`, `bundle`) and before `create_host` saves a new app. Host folders pointing at startup or system locations are rejected.
 - **Status.** `get_install_status` and `list_tools` report whether a tool is installed, where, its version and whether an update is available (needs Tools Hub running).
 
 The steps below are the manual route.
