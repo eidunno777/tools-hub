@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools Hub: one workflow for every tool in every creative app</title>
+<meta name="description" content="Create, install, update and share tools for all your creative apps, across your machines and your team. Built for AI authoring.">
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<!-- Match ewl-motion.tv: add the site's Typekit kit here, e.g. <link rel="stylesheet" href="https://use.typekit.net/KIT_ID.css">. The CSS falls back to system fonts. -->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/logo.svg" alt=""><span>Tools Hub</span></a>
+    <nav class="subnav" aria-label="Sections">
+      <a href="#overview" data-nav="overview">Overview</a>
+      <a href="#workflow" data-nav="workflow">Workflow</a>
+    </nav>
+    <select class="navsel" id="navSel" aria-label="Jump to section">
+      <option value="top">Top</option>
+      <option value="overview">Overview</option>
+      <option value="workflow">Workflow</option>
+      <option value="download">Download</option>
+    </select>
+    <a class="btn sm" href="#download" data-dl-nav>Download</a>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- Header -->
+<section class="hero">
+  <div class="wrap">
+    <img class="appicon" src="assets/logo.svg" alt="Tools Hub app icon">
+    <h1>All your creative tools, one workflow.</h1>
+    <p class="lede">Create, install, update and share on all your machines and across your team. Built for AI authoring.</p>
+    <div class="cta">
+      <a class="btn" id="heroCta" href="#download">Download Tools Hub</a>
+      <small id="heroMeta">Free for macOS and Windows</small>
+    </div>
+    <figure class="hero-shot reveal"><img src="assets/ui/app-main.png" alt="The Tools Hub app: every tool for After Effects in one list" width="1800" height="1301"></figure>
+  </div>
+</section>
+
+<!-- Overview -->
+<div id="overview" data-section>
+  <section class="soft" id="why">
+    <div class="wrap">
+      <p class="eyebrow reveal">Why Tools Hub</p>
+      <h2 class="reveal">Scripts and plugins, kept in order.</h2>
+      <p class="lede reveal">AI makes small tools quick to write. They then end up scattered across folders, machines and versions. Tools Hub gives them one structure.</p>
+      <div class="tiles">
+        <article class="tile reveal">
+          <h3>One structure for all your apps</h3>
+          <p>Scripts, panels, plugins, presets and add-ons for any creative app live in one place and are managed the same way.</p>
+          <div class="vis"><div class="marquee"><div class="track" aria-hidden="true"><span class="aico"><img src="assets/apps/ae.svg" alt=""></span><span class="aico"><img src="assets/apps/photoshop.svg" alt=""></span><span class="aico"><img src="assets/apps/illustrator.svg" alt=""></span><span class="aico"><img src="assets/apps/premiere.svg" alt=""></span><span class="aico"><img src="assets/apps/c4d.svg" alt=""></span><span class="aico"><img src="assets/apps/houdini.svg" alt=""></span><span class="aico"><img src="assets/apps/blender.svg" alt=""></span><span class="aico"><img src="assets/apps/unreal.svg" alt=""></span><span class="aico"><img src="assets/apps/unity.svg" alt=""></span><span class="aico"><img src="assets/apps/figma.svg" alt=""></span><span class="aico plus">+</span><span class="aico"><img src="assets/apps/ae.svg" alt=""></span><span class="aico"><img src="assets/apps/photoshop.svg" alt=""></span><span class="aico"><img src="assets/apps/illustrator.svg" alt=""></span><span class="aico"><img src="assets/apps/premiere.svg" alt=""></span><span class="aico"><img src="assets/apps/c4d.svg" alt=""></span><span class="aico"><img src="assets/apps/houdini.svg" alt=""></span><span class="aico"><img src="assets/apps/blender.svg" alt=""></span><span class="aico"><img src="assets/apps/unreal.svg" alt=""></span><span class="aico"><img src="assets/apps/unity.svg" alt=""></span><span class="aico"><img src="assets/apps/figma.svg" alt=""></span><span class="aico plus">+</span></div><span class="sr">After Effects, Photoshop, Illustrator, Premiere, Cinema 4D, Houdini, Blender, Unreal, Unity, Figma and any app you add</span></div></div>
+        </article>
+        <article class="tile reveal">
+          <h3>The same tools on every machine</h3>
+          <p>Publish once to a shared folder. Every machine and teammate installs and updates from it with one click.</p>
+          <div class="vis"><div class="machines" style="width:100%">
+            <div class="machine"><b>Studio PC</b><div class="screen">Trim to Comp<span class="badge upd upd-anim">Update</span></div></div>
+            <div class="machine"><b>Laptop</b><div class="screen">Trim to Comp<span class="badge upd upd-anim">Update</span></div></div>
+          </div></div>
+        </article>
+        <article class="tile reveal">
+          <h3>Made for AI authoring</h3>
+          <p>Ask your connected agent for a tool. It is created, installed in the right place and ready to share.</p>
+          <div class="vis"><div class="stack" style="width:100%">
+            <div class="bubble me">Use Tools Hub to make an After Effects script that trims a layer to the comp.</div>
+            <div class="tcard"><span class="ico"></span><div><b>Trim to Comp</b><small>After Effects</small></div><div class="end"><span class="badge draft">Draft</span></div></div>
+          </div></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <p class="eyebrow reveal">How it fits together</p>
+      <h2 class="reveal">Made in one place. Used everywhere.</h2>
+      <p class="lede reveal">You make tools in your Workspace, publish them to a shared folder, and every machine installs from there.</p>
+      <div class="flow reveal">
+        <div class="flow-row">
+          <div class="fnode"><span class="fic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg></span><h3>Workspace</h3><p>Where your tools are made</p></div>
+          <div class="fconn"><span class="flab">Publish</span></div>
+          <div class="fnode"><span class="fic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 18z"/></svg></span><h3>Shared folder</h3><p>Drive, Dropbox, iCloud, NAS or GitHub</p></div>
+          <div class="fconn"><span class="flab">Install / Update</span></div>
+          <div class="fnode"><span class="ficons"><img src="assets/apps/ae.svg" alt=""><img src="assets/apps/c4d.svg" alt=""><img src="assets/apps/houdini.svg" alt=""></span><h3>Your apps</h3><p>On every machine</p></div>
+        </div>
+        <div class="livelink"><span class="flab">Install (live link)</span></div>
+        <p class="flow-note">The Workspace also installs straight into your apps as a live link.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Workflow -->
+<section class="soft" id="workflow" data-section>
+  <div class="wrap">
+    <p class="eyebrow reveal">The workflow</p>
+    <h2 class="reveal">Connect once. Then just ask.</h2>
+    <div class="stepper reveal">
+      <div class="steptext">
+        <div class="panes" id="panes" aria-live="polite">
+          <article class="pane on" data-step="1"><span class="n">1 of 4</span><h3>Connect your agent</h3><p>Connect Cursor, Claude or Codex once in Settings. Tools Hub installs its MCP connection and skill for you.</p></article>
+          <article class="pane" data-step="2"><span class="n">2 of 4</span><h3>Ask for a tool</h3><p>Name Tools Hub in your request so the agent uses the connection. No agent connected? New tool in the app writes the prompt for you.</p></article>
+          <article class="pane" data-step="3"><span class="n">3 of 4</span><h3>Installed where it belongs</h3><p>Tools Hub puts it in the right place for that app and links it live. It shows up as a draft, ready to test.</p></article>
+          <article class="pane" data-step="4"><span class="n">4 of 4</span><h3>Sync everywhere</h3><p>Publish to your shared folder and every machine and teammate sees Update. One click, or Update all.</p></article>
+        </div>
+        <div class="dots" id="dots" role="group" aria-label="Workflow steps">
+          <button type="button" class="on" data-go="1" aria-label="Step 1: Connect your agent"></button>
+          <button type="button" data-go="2" aria-label="Step 2: Ask for a tool"></button>
+          <button type="button" data-go="3" aria-label="Step 3: Installed where it belongs"></button>
+          <button type="button" data-go="4" aria-label="Step 4: Sync everywhere"></button>
+        </div>
+      </div>
+      <div class="stage" id="stage" data-active="1">
+        <div class="shots">
+          <div class="scene on" data-scene="1"><div class="plate"><div class="cap">Settings &middot; AI Agents</div>
+            <div class="s1"><ul class="agents"><li class="rise" style="--i:0"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Cursor</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:1"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Claude Desktop</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:2"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Claude Code</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:3"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Codex</b><span class="ok"><i></i>Connected</span></li></ul><div class="wire v2 rise" style="--i:4"><i></i></div><div class="hubcard rise" style="--i:5"><img src="assets/icon.png" alt=""><b>Tools Hub</b><span class="tags"><em>MCP</em><em>Skill</em></span></div></div>
+          </div></div>
+          <div class="scene" data-scene="2"><div class="plate"><div class="cap">Your agent</div>
+            <div class="chat"><div class="bubble me rise" style="--i:0">Use <span class="mention">Tools Hub</span> to make an After Effects script that trims a layer to the comp.</div>
+            <ul class="doing"><li class="rise" style="--i:2"><span class="tick"></span>Creating Trim to Comp</li><li class="rise" style="--i:3"><span class="tick"></span>Installing into After Effects</li><li class="rise" style="--i:4"><span class="tick"></span>Ready to use</li></ul>
+            <div class="tcard app rise" style="--i:5"><img class="hi" src="assets/apps/ae.svg" alt=""><div><b>Trim to Comp</b><small>After Effects</small></div><div class="end"><span class="badge draft">Draft</span></div></div></div>
+          </div></div>
+          <div class="scene" data-scene="3"><div class="plate"><div class="cap">Where each tool lives</div>
+            <div class="routes"><div class="route rise" style="--i:1"><div class="tcard sm"><span class="ico"></span><div><b>Trim to Comp</b><small>Script</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/ae.svg" alt=""><div><b>After Effects</b><code>Scripts/ScriptUI Panels</code></div></div></div><div class="route rise" style="--i:2"><div class="tcard sm"><span class="ico"></span><div><b>Clean Mesh</b><small>Add-on</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/blender.svg" alt=""><div><b>Blender</b><code>scripts/addons</code></div></div></div><div class="route rise" style="--i:3"><div class="tcard sm"><span class="ico"></span><div><b>Scatter</b><small>Package</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/houdini.svg" alt=""><div><b>Houdini</b><code>packages</code></div></div></div></div>
+            <div class="note rise" style="--i:4"><i></i>Linked live. Edit the file and the app updates.</div>
+          </div></div>
+          <div class="scene" data-scene="4"><div class="plate"><div class="cap">Everyone, up to date</div>
+            <div class="hubnode rise" style="--i:0"><span class="fic2"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 18z"/></svg></span><span><b>Shared folder</b><small>Trim to Comp 1.1.0</small></span></div>
+            <div class="stem"></div>
+            <div class="devs"><div class="dev rise" style="--i:1"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><b>Studio PC</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div><div class="dev rise" style="--i:2"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg><b>Laptop</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div><div class="dev rise" style="--i:3"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg><b>Sam's Mac</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div></div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- Download -->
+<section class="dl" id="download" data-section>
+  <div class="wrap">
+    <h2 class="reveal">Download Tools Hub</h2>
+    <p class="lede reveal">Free for macOS and Windows. No account needed.</p>
+    <div class="dl-cards reveal">
+      <div class="dl-card" id="cardMac">
+        <h3>macOS</h3>
+        <a class="btn" data-asset="mac-arm64" href="https://github.com/eidunno777/tools-hub/releases/latest">Apple Silicon</a>
+        <a class="btn ghost" data-asset="mac-x64" href="https://github.com/eidunno777/tools-hub/releases/latest">Intel</a>
+        <small>.dmg</small>
+      </div>
+      <div class="dl-card" id="cardWin">
+        <h3>Windows</h3>
+        <a class="btn" data-asset="win" href="https://github.com/eidunno777/tools-hub/releases/latest">Download for Windows</a>
+        <small>.exe installer</small>
+      </div>
+    </div>
+    <p class="meta" id="dlMeta"><a class="link" href="https://github.com/eidunno777/tools-hub/releases/latest" style="color:#8ab4ff">All releases on GitHub</a></p>
+    <details>
+      <summary>First launch on Windows</summary>
+      <ol><li>Run the installer.</li><li>If SmartScreen says <i>Windows protected your PC</i>, click <b>More info</b>, then <b>Run anyway</b>.</li></ol>
+    </details>
+    <details>
+      <summary>First launch on macOS</summary>
+      <ol><li>Open the <code>.dmg</code> and drag <b>Tools Hub</b> to Applications.</li><li>Open it once. macOS will refuse.</li><li>Go to <b>System Settings, Privacy &amp; Security</b> and click <b>Open Anyway</b> next to Tools Hub.</li></ol>
+    </details>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>&copy; <a href="https://ewl-motion.tv">ewl-motion.tv</a></span>
+    <span><a href="https://ewl-motion.tv">Contact</a> &nbsp; <a href="https://github.com/eidunno777/tools-hub">GitHub</a> &nbsp; <a href="https://github.com/eidunno777/tools-hub/tree/main/docs">For developers: manifest and host docs</a></span>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 {
   "name": "tools-hub",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Tools Hub: install, share and update creative tools across host apps",
   "license": "MIT",
   "author": "Tools Hub contributors",
@@ -76,8 +76,20 @@
     },
     "mac": {
       "target": [
-        { "target": "dmg", "arch": ["arm64", "x64"] },
-        { "target": "zip", "arch": ["arm64", "x64"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "identity": null,
       "category": "public.app-category.graphics-design",
