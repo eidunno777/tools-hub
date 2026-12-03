@@ -136,7 +136,7 @@ export function Sidebar({
             <span
               className={`relative flex items-center justify-center w-9 h-9 shrink-0 rounded-lg transition-all duration-150 ${
                 settingsOpen
-                  ? 'bg-blue-500/20 border border-blue-400/40 shadow-[0_0_16px_rgba(59,130,246,0.35)]'
+                  ? 'bg-blue-500/20 border border-blue-400/40'
                   : 'border border-transparent'
               }`}
             >

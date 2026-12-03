@@ -1,13 +1,14 @@
 # Tools Hub
 
-A free desktop app for creative artists and teams to **install, update, author and share tools** across their creative apps. It runs on macOS and Windows, with no accounts and no servers.
+A free desktop app with **one workflow to create, install, update and share tools for all your creative apps**, across your machines and your team, built for AI authoring. It runs on macOS and Windows, with no accounts and no servers.
 
 Supports After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, and plain OS scripts. Add any other app yourself under **Settings → Host Apps**, with no code.
 
 - **Install & update** tools from a shared folder (Google Drive, Dropbox, OneDrive, iCloud, a NAS or any local folder) or a GitHub repo.
-- **Make tools** in a private Workspace, two ways: **New tool** (copy a prompt into any AI), or a **connected AI agent** (MCP plus the `new-hub-tool` skill) that you just ask. The hub knows where each tool goes.
+- **Make tools** in a private Workspace, two ways: **New tool** (copy a prompt into any AI), or a **connected AI agent** (MCP plus the `new-hub-tool` skill) that you just ask.
 - **Edit tools** from the card: click the pencil or right-click → **Edit with AI**. Drop a chatbot's result back onto the window to **Replace** the tool.
-- **Publish** with one click. The hub bumps the version and copies the tool to your shared folder. Teammates see an *Update* badge.
+- **Undo and remove**: every AI edit and Replace saves a snapshot (last 5), so **Revert to Previous Version** is one click. **Delete Tool…** uninstalls a tool everywhere and moves its folder to the Trash.
+- **Publish** with one click. The hub bumps the version and copies the tool to your shared folder. Teammates see an *Update* badge, and **Update all** installs every pending update at once.
 - **Bring your own tools**: drag a folder, file or zip onto the window and the hub works out what it is. If it matches a tool you already have, it offers to update that tool.
 - **AI-friendly**: your Workspace explains itself to Cursor, Claude Code, Codex and others. **Settings → AI Agents** connects Cursor, Claude Desktop, Claude Code and Codex in one click, checks the connection, and installs the skill.
 
@@ -55,7 +56,7 @@ After this first launch, in-app updates install without prompts. Tools the hub i
 
 ## Trust
 
-GitHub sources and newly added shared folders default to **untrusted**. Installing `os_tool` or `bundle` tools from an untrusted source asks for confirmation and shows the script it will run. Your own Workspace is trusted. Toggle with the shield icon in Settings.
+GitHub sources and newly added shared folders default to **untrusted**. Installing `os_tool` or `bundle` tools from an untrusted source asks for confirmation and shows the script it will run. Your own Workspace is trusted. Toggle with the shield icon in Settings. Installer scripts that run unattended (a new Workspace tool or an agent's install) show a preview and ask first, and host definitions that target Startup or system folders are rejected.
 
 ## Docs
 

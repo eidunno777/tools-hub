@@ -1,8 +1,8 @@
 import { spawnSync } from 'child_process'
 import { readFileSync, statSync } from 'fs'
-import { extname, join } from 'path'
+import { extname, join, posix } from 'path'
 import { C4D_PLUGIN_ID_PLACEHOLDER } from '../../shared/tool-kinds'
-import { listToolFiles } from './tool-files'
+import { listToolFiles, resolveInsideToolDir } from './tool-files'
 
 /**
  * Payload checks for validate_tool: what the manifest schema cannot see.
@@ -328,6 +328,115 @@ export function checkPythonFile(absPath: string): { line?: number; message: stri
   return { line: lineMatch ? Number(lineMatch[1]) : undefined, message: last }
 }
 
+// ─── Installer scripts (os_tool) ─────────────────────────────────────────────
+
+const INSTALLER_TYPES: Record<'windows' | 'mac', Record<string, string[]>> = {
+  windows: { bat: ['.bat', '.cmd'], ps1: ['.ps1'], exe: ['.exe'] },
+  mac: { sh: ['.sh'], command: ['.command'], pkg: ['.pkg'] },
+}
+const PLATFORM_LABEL = { windows: 'Windows', mac: 'macOS' }
+
+function readText(abs: string): string | null {
+  try {
+    const data = readFileSync(abs)
+    return data.includes(0) ? null : data.toString('utf-8')
+  } catch {
+    return null
+  }
+}
+
+/** Paths a script names relative to its own folder: %~dp0x in batch files, "$(dirname "$0")/x" or $SCRIPT_DIR/x in shell scripts. */
+export function scriptRelativeRefs(text: string, kind: 'bat' | 'sh'): string[] {
+  const re =
+    kind === 'bat'
+      ? /%~dp0\\?([^"%!\r\n<>|*?]+)/gi
+      : /(?:\$\(\s*dirname\s+"?\$(?:0|\{0\}|\{BASH_SOURCE\[0\]\}|BASH_SOURCE)"?\s*\)|\$\{?(?:SCRIPT_DIR|DIR|HERE)\}?)"?\/([^"'\s$`;|&)]+)/g
+  const refs = new Set<string>()
+  for (const m of text.matchAll(re)) {
+    const ref = m[1].trim().replace(/\\/g, '/').replace(/\/+$/, '')
+    if (ref && !ref.includes('*')) refs.add(ref)
+  }
+  return [...refs]
+}
+
+/** platformInstaller entries point at real files of the right type, and installer scripts have usable line endings and references. */
+function checkInstaller(files: string[], toolDir: string, manifest: Record<string, unknown> | null | undefined): PayloadIssue[] {
+  const issues: PayloadIssue[] = []
+  const pi = manifest?.platformInstaller as Record<string, { type?: unknown; path?: unknown }> | undefined
+  const scripts = new Set(files.filter((f) => /\.(bat|cmd|sh|command)$/i.test(f)))
+
+  if (manifest?.toolType === 'os_tool' && (!pi || typeof pi !== 'object')) {
+    issues.push({ severity: 'error', file: 'tool.manifest.json', message: 'os_tool needs "platformInstaller" with a "windows" and/or "mac" entry ({ type, path }).' })
+  }
+  if (pi && typeof pi === 'object') {
+    const platforms = (['windows', 'mac'] as const).filter((p) => pi[p] || (p === 'mac' && pi.macos))
+    if (platforms.length === 0) issues.push({ severity: 'error', file: 'tool.manifest.json', message: 'platformInstaller has neither a "windows" nor a "mac" entry.' })
+    else if (platforms.length === 1) {
+      const other = platforms[0] === 'windows' ? 'mac' : 'windows'
+      issues.push({ severity: 'warning', file: 'tool.manifest.json', message: `platformInstaller has no "${other}" entry, so the tool cannot be installed on ${PLATFORM_LABEL[other]}.` })
+    }
+    for (const p of platforms) {
+      const entry = (pi[p] ?? pi.macos) as { type?: unknown; path?: unknown }
+      const where = `platformInstaller.${p}`
+      const types = INSTALLER_TYPES[p]
+      if (typeof entry?.type !== 'string' || !types[entry.type]) {
+        issues.push({ severity: 'error', file: 'tool.manifest.json', message: `${where}.type must be one of ${Object.keys(types).join(', ')}.` })
+      }
+      if (typeof entry?.path !== 'string' || !entry.path.trim()) {
+        issues.push({ severity: 'error', file: 'tool.manifest.json', message: `${where}.path is missing.` })
+        continue
+      }
+      if (entry.path.includes('\\')) {
+        issues.push({ severity: 'warning', file: 'tool.manifest.json', message: `${where}.path "${entry.path}" uses backslashes; use forward slashes so it works on every platform.` })
+      }
+      const rel = entry.path.replace(/\\/g, '/').replace(/^\.?\/+/, '')
+      if (!resolveInsideToolDir(toolDir, rel)) {
+        issues.push({ severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${entry.path}" is outside the tool folder.` })
+        continue
+      }
+      if (!files.includes(rel)) {
+        const caseOnly = files.find((f) => f.toLowerCase() === rel.toLowerCase())
+        issues.push(
+          caseOnly
+            ? { severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${rel}" differs in case from "${caseOnly}"; macOS and the shared folder treat them as different files.` }
+            : { severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${rel}" is not in the tool folder.` }
+        )
+        continue
+      }
+      const exts = typeof entry.type === 'string' ? types[entry.type] : undefined
+      if (exts && !exts.includes(extname(rel).toLowerCase())) {
+        issues.push({ severity: 'warning', file: 'tool.manifest.json', message: `${where} is type "${String(entry.type)}" but "${rel}" does not end in ${exts.join(' or ')}.` })
+      }
+      scripts.add(rel)
+    }
+  }
+
+  for (const rel of scripts) {
+    if (!/\.(bat|cmd|sh|command)$/i.test(rel)) continue
+    const text = readText(join(toolDir, ...rel.split('/')))
+    if (text === null) continue
+    const isBat = /\.(bat|cmd)$/i.test(rel)
+    if (isBat && /(^|[^\r])\n/.test(text)) {
+      issues.push({ severity: 'warning', file: rel, message: 'Has LF line endings; cmd.exe needs CRLF (labels, GOTO and CALL can misfire). validate_tool with fix=true converts it.' })
+    }
+    if (!isBat && text.includes('\r\n')) {
+      issues.push({ severity: 'error', file: rel, message: 'Has CRLF line endings; macOS shells fail on them ("bad interpreter" / "\\r: command not found"). validate_tool with fix=true converts it.' })
+    }
+    if (!isBat && !text.startsWith('#!')) {
+      issues.push({ severity: 'warning', file: rel, message: 'No shebang line; start it with #!/bin/bash (or #!/bin/sh).' })
+    }
+    const base = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/') + 1) : ''
+    const missing = scriptRelativeRefs(text, isBat ? 'bat' : 'sh').filter((ref) => {
+      const p = posix.normalize(base + ref)
+      return !files.some((f) => f === p || f.startsWith(`${p}/`))
+    })
+    if (missing.length) {
+      issues.push({ severity: 'warning', file: rel, message: `References ${missing.map((m) => `"${m}"`).join(', ')} next to the script, but the tool folder has no such file or folder.` })
+    }
+  }
+  return issues
+}
+
 // ─── Entry point ─────────────────────────────────────────────────────────────
 
 const MAX_FILE_BYTES = 512 * 1024
@@ -339,7 +448,7 @@ export interface PayloadReport {
   errors: string[]
   warnings: string[]
   /** What ran, so a clean result is not mistaken for "not checked". */
-  checks: { extendScript: number; python: number | 'skipped (no python found)' }
+  checks: { extendScript: number; python: number | 'skipped (no python found)'; installer: boolean }
 }
 
 const fmt = (i: PayloadIssue): string => `${i.file}${i.line ? `:${i.line}` : ''}: ${i.message}`
@@ -399,9 +508,12 @@ export function validatePayload(toolDir: string, manifest?: Record<string, unkno
     }
   }
 
+  const installer = manifest?.toolType === 'os_tool' || !!manifest?.platformInstaller || files.some((f) => /\.(bat|cmd|sh|command)$/i.test(f))
+  if (installer) issues.push(...checkInstaller(files, toolDir, manifest))
+
   return {
     errors: issues.filter((i) => i.severity === 'error').map(fmt),
     warnings: issues.filter((i) => i.severity === 'warning').map(fmt),
-    checks: { extendScript, python: hasPython ? python : 'skipped (no python found)' },
+    checks: { extendScript, python: hasPython ? python : 'skipped (no python found)', installer },
   }
 }

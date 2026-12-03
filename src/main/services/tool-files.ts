@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs'
-import { isAbsolute, join, relative } from 'path'
+import { extname, isAbsolute, join, relative } from 'path'
 
 /**
  * Files and folders never copied when publishing or hashing a tool. These are
@@ -191,6 +191,25 @@ export function resolveInsideToolDir(toolDir: string, rel: string): string | nul
     /* target does not exist yet: the lexical check is all there is */
   }
   return target
+}
+
+/** cmd.exe misreads labels and GOTO/CALL targets in LF-only batch files. */
+const CRLF_EXTENSIONS = new Set(['.bat', '.cmd'])
+/** A CR in a shell script breaks the shebang ("bash\r: bad interpreter") and every command. */
+const LF_EXTENSIONS = new Set(['.sh', '.command'])
+
+export function lineEndingFor(rel: string): 'crlf' | 'lf' | null {
+  const ext = extname(rel).toLowerCase()
+  return CRLF_EXTENSIONS.has(ext) ? 'crlf' : LF_EXTENSIONS.has(ext) ? 'lf' : null
+}
+
+/** `data` with the line endings its file type needs; the same buffer when nothing changes or it is binary. */
+export function normalizeLineEndings(rel: string, data: Buffer): Buffer {
+  const want = lineEndingFor(rel)
+  if (!want || data.includes(0)) return data
+  const text = data.toString('utf-8')
+  const fixed = want === 'crlf' ? text.replace(/\r?\n/g, '\r\n') : text.replace(/\r\n/g, '\n')
+  return fixed === text ? data : Buffer.from(fixed, 'utf-8')
 }
 
 export function isDirectory(p: string): boolean {

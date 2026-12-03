@@ -2,8 +2,8 @@
 
 Two things in one:
 
-1. **An installer.** One app for all your scripts, plugins and presets. Click **Install** and files land in the right folder for After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner or Figma, plus any app you add yourself. New versions show an **Update** button.
-2. **A pipeline for AI-built tools.** Describe a tool to any AI. Tools Hub knows where it goes, installs it for testing, and publishes it so your team gets it on every machine.
+1. **One structure for all your apps.** Scripts, plugins and presets for After Effects, Cinema 4D, Houdini, Photoshop, Blender and the rest live in one place. Click **Install**, and new versions show an **Update** button. Any app can be added.
+2. **Built for AI authoring.** Describe a tool to any AI. It is installed for testing, then published so your team gets it on every machine.
 
 ## Make a tool: two ways in
 
@@ -43,11 +43,22 @@ Hover a tool's card and click the **pencil**, or right-click it and choose **Edi
 
 When you're happy, click **Publish**.
 
+### Undo and remove
+
+Right-click a Workspace tool for two more options:
+
+- **Revert to Previous Version:** every AI edit or **Replace** saves a snapshot first (the last 5 are kept), so a bad change is one click to undo. Reverting is itself undoable.
+- **Delete Tool…:** removes the tool from every app it is installed in, then moves its Workspace folder to the Trash or Recycle Bin. It confirms first and shows what will be removed. A published copy in your shared folder is left alone. If any app can't be cleaned up, nothing is deleted and the hub tells you which one.
+
+Connected agents can do the same (`revert_tool`, `uninstall_tool`, `delete_tool`), but removing anything always asks you to confirm in Tools Hub.
+
 ## Publish and share
 
 Click **Publish**, then choose Patch, Minor or Major. Tools Hub bumps the version and copies the tool to your shared folder. You never edit version numbers by hand.
 
-Put your tools folder on Google Drive, Dropbox or a network drive. Every teammate or computer adds that folder under **Settings → Tool Sources → Folder**, and sees an **Update** button when a new version appears. You can also share via a **GitHub** repo.
+Put your tools folder on Google Drive, Dropbox or a network drive. Every teammate or computer adds that folder under **Settings → Tool Sources → Folder**, and sees an **Update** button when a new version appears. **Update all** in the header installs every pending update at once. You can also share via a **GitHub** repo.
+
+Use the **search** box in the header to find a tool by name, and the sidebar to browse by app.
 
 ## Add an app Tools Hub doesn't know
 
@@ -60,6 +71,8 @@ Settings → **Host Apps → Add host app**. Tell it the app's name, where tools
 - **AI Agents:** connect Cursor, Claude Desktop, Claude Code and Codex.
 - **Rescan & Close:** reload after changes.
 
-Only add sources you trust. Installers can run code on your machine.
+Only add sources you trust. Installers can run code on your machine. Tools Hub shows the script and asks before running installer scripts that nobody clicked for (a new Workspace tool or an agent's install). Tick **Always allow this tool** to skip the prompt until the script changes. Adding a host app through an agent also asks first, and folders such as Startup or system locations are refused.
+
+A tool is shown as installed only when its files are actually in the app's folder. If a copy goes missing (for example a write to Program Files was denied), the card goes back to **Install** instead of claiming success.
 
 More: [CREATING-TOOLS.md](CREATING-TOOLS.md) · [MANIFEST.md](MANIFEST.md)

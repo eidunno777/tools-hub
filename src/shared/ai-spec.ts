@@ -86,7 +86,7 @@ When the user asks to change a tool that already exists, do not create a new one
 
 1. Find its folder: the tool whose \`tool.manifest.json\` has the matching \`id\` (with MCP, call \`get_tool\`, optionally with \`paths\` to limit the files, or \`read_file\` for one file; \`get_install_status\` says whether it is installed).
 2. Edit the files in place. Keep the \`id\`, the folder name and \`version\` exactly as they are. Do not make a copy.
-3. Keep the manifest valid. With MCP, \`update_tool\` writes the files, validates them and keeps the version. For a small change pass \`patches\` (\`{ path, find, replace }\`, where \`find\` must match exactly once) instead of the whole file. \`update_tool\` snapshots the tool first, so \`revert_tool\` undoes a bad change. \`validate_tool\` also lints the payload (ES3 for .jsx, a Python syntax check for .py/.pyp); fix what it reports, and use \`test_tool\` to run Blender, Houdini or Cinema 4D tools headless when those apps are installed.
+3. Keep the manifest valid. With MCP, \`update_tool\` writes the files, validates them and keeps the version. If you already have the files on disk, pass \`fromPath\` instead of their contents, and check the result with \`verify_files\`. For a small change pass \`patches\` (\`{ path, find, replace }\`, where \`find\` must match exactly once) instead of the whole file. \`update_tool\` snapshots the tool first, so \`revert_tool\` undoes a bad change. \`validate_tool\` also lints the payload (ES3 for .jsx, a Python syntax check for .py/.pyp); fix what it reports, and use \`test_tool\` to run Blender, Houdini or Cinema 4D tools headless when those apps are installed.
 4. Leave other tools alone. Do not bump \`version\`; Publish does that. Never call \`delete_tool\` or \`uninstall_tool\` unless the user asked to remove the tool.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.`
@@ -143,6 +143,62 @@ ${buildHostNotes()}
 
 export function buildSpecMarkdown(): string {
   return `# ${HubConfig.productName}: tool format\n\n${specBody()}`
+}
+
+/** How the hub runs `os_tool` installer scripts. */
+export const INSTALLER_CONVENTIONS = `## Installer conventions (\`os_tool\`)
+
+- \`platformInstaller.windows.type\`: \`bat\` (run with \`cmd.exe /c\`), \`ps1\` (\`powershell -ExecutionPolicy Bypass -File\`) or \`exe\` (run directly). \`platformInstaller.mac.type\`: \`sh\` or \`command\` (made executable, then run directly, so start with \`#!/bin/bash\`) or \`pkg\` (opens the macOS Installer and waits).
+- \`path\` is relative to the tool folder, with forward slashes, and must exist there.
+- The working directory is the tool folder. Still refer to files next to the script explicitly: \`"%~dp0payload\\file.txt"\` in a .bat, \`DIR="$(cd "$(dirname "$0")" && pwd)"\` then \`"$DIR/payload/file.txt"\` in a .sh. \`validate_tool\` checks that such references exist.
+- Scripts run unattended with the user's permissions: no prompts and no \`pause\`, safe to run twice, exit 0 on success and non-zero with a message on failure.
+- Line endings: .bat/.cmd need CRLF and .sh/.command need LF. The MCP server converts them when it writes files; \`validate_tool\` flags (and with \`fix=true\` converts) files written another way.
+- \`installDetection.method\` is \`custom\`: ${HubConfig.productName} records the install itself after the script succeeds.
+- Anything that installs into a known app should be that app's kind (or a custom host via \`create_host\`), not an installer script.`
+
+/** Everything needed to build one kind: manifest snippet, payload layout, notes and docs. Much smaller than the full spec. */
+export function buildKindRecipe(kindKey: string): string | null {
+  const kind = getKind(kindKey)
+  if (!kind) return null
+  const s = PLACEHOLDER
+  const manifest = buildManifestForKind(kind, s)
+  const starters = buildStarterFiles(kind, s)
+  const knowledge = getHostKnowledge(kind.hostId)
+  const docs = [...new Set([...(knowledge?.docs ?? []), ...(kind.docs ?? [])])]
+  const payload = kind.fileName
+    ? `One file: \`${kind.fileName.replace(/\{id\}/g, s.id)}\` (\`fileName\` in the manifest).`
+    : 'A folder: everything in the tool folder except the manifest is installed.'
+  return [
+    `# Kind \`${kind.key}\`: ${kind.hostLabel}, ${kind.label}`,
+    '',
+    kind.summary,
+    '',
+    `## Manifest (\`tool.manifest.json\`), with \`${s.id}\` standing for your id`,
+    '',
+    '```json',
+    JSON.stringify(manifest, null, 2),
+    '```',
+    '',
+    'Keep `toolType`, `category` and the kind-specific fields exactly. `create_tool` fills id, name, author and version for you.',
+    '',
+    '## Payload',
+    '',
+    payload,
+    starters.length ? `Starter files (written by \`create_tool\` unless you pass \`fromPath\`, or \`manifest\` alone): ${starters.map((f) => `\`${f.path}\``).join(', ')}.` : '',
+    kind.binary ? 'The real payload is a binary file saved from the app; it cannot be written as text.' : '',
+    '',
+    `After install: ${kind.howToTest}`,
+    '',
+    `## Notes`,
+    '',
+    ...(knowledge?.notes ? [knowledge.notes, ''] : []),
+    ...(kind.notes ? [kind.notes, ''] : []),
+    ...(docs.length ? [`Docs: ${docs.join(', ')}`, ''] : []),
+    ...(kind.toolType === 'os_tool' ? [INSTALLER_CONVENTIONS, ''] : []),
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n')
+    .trim()
 }
 
 /** Example manifest + starter files for one kind (used in prompts and `_examples/`). */
@@ -269,7 +325,7 @@ The tool is ONE folder named "${name}" containing:
 - all payload files
 
 Deliver it using the first option that applies:
-1. You have the ${HubConfig.productName} MCP tools (\`create_tool\`, \`validate_tool\`, \`dev_install\`): call \`create_tool\` with the kind and the full file contents, then \`validate_tool\`, then \`dev_install\`. Nothing else is needed.
+1. You have the ${HubConfig.productName} MCP tools (\`create_tool\`, \`validate_tool\`, \`dev_install\`): if you can write files, write them to a folder and call \`create_tool\` with the kind and \`fromPath\` (that folder); otherwise pass the full file contents in \`files\`. Then \`validate_tool\`, then \`dev_install\`. Nothing else is needed.
 2. You can write files${opts.workspacePath ? `: create the folder inside ${opts.workspacePath}` : ''}.
 3. Otherwise: reply with a downloadable .zip (or a complete file tree with every file's full contents). I will drop it onto ${HubConfig.productName}, which installs it.
 
@@ -365,7 +421,7 @@ Folder: ${opts.toolDir}
 What should change: ${opts.request.trim() || '<describe the change here>'}
 
 Deliver it using the first option that applies:
-1. You have the ${HubConfig.productName} MCP tools (\`get_tool\`, \`update_tool\`, \`validate_tool\`, \`dev_install\`): call \`get_tool\` with the id, then \`update_tool\` with the full contents of each changed file, then \`validate_tool\`. Nothing else is needed.
+1. You have the ${HubConfig.productName} MCP tools (\`get_tool\`, \`update_tool\`, \`validate_tool\`, \`dev_install\`): call \`get_tool\` with the id, then \`update_tool\` with \`fromPath\` (files you wrote locally), \`patches\` for small edits, or the full contents of each changed file, then \`validate_tool\`. Nothing else is needed.
 2. You can read and write files: edit the files in place at the folder above.
 3. Otherwise: reply with the complete contents of each changed file, named exactly as listed below, or a downloadable .zip with the same layout. I will drop it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
 

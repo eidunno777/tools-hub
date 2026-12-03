@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { createHash } from 'crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -72,11 +73,40 @@ describe('tools', () => {
     expect(res.content[0].text).toContain('tool.manifest.json')
   })
 
-  it('list_hosts includes kinds per host', async () => {
-    const { hosts, issues } = parse(await callTool(deps(), 'list_hosts', {}))
+  it('list_hosts is brief by default: kind keys and an installed flag, no notes', async () => {
+    const res = await callTool(deps(), 'list_hosts', {})
+    const { hosts, issues } = parse(res)
     expect(hosts.length).toBeGreaterThan(3)
-    expect(hosts.every((h: any) => Array.isArray(h.kinds) && h.kinds.length > 0)).toBe(true)
-    expect(issues).toEqual([])
+    expect(hosts.every((h: any) => Array.isArray(h.kinds) && h.kinds.length > 0 && typeof h.kinds[0] === 'string')).toBe(true)
+    expect(hosts.every((h: any) => typeof h.installed === 'boolean' && h.notes === undefined)).toBe(true)
+    expect(issues).toBeUndefined()
+    const verbose = await callTool(deps(), 'list_hosts', { verbose: true })
+    expect(res.content[0].text.length * 3).toBeLessThan(verbose.content[0].text.length)
+    expect(parse(verbose).issues).toEqual([])
+  })
+
+  it('get_host and list_hosts(hostId) return one host in full', async () => {
+    const one = parse(await callTool(deps(), 'get_host', { hostId: 'blender' }))
+    expect(one.id).toBe('blender')
+    expect(one.notes).toEqual(expect.any(String))
+    expect(one.kinds[0]).toMatchObject({ key: 'blender-addon', summary: expect.any(String) })
+    expect(parse(await callTool(deps(), 'list_hosts', { hostId: 'blender' }))).toEqual(one)
+    expect((await callTool(deps(), 'get_host', { hostId: 'nope' })).isError).toBe(true)
+  })
+
+  it('get_spec with a kind returns only that recipe, with installer conventions for os_tool', async () => {
+    const full = (await callTool(deps(), 'get_spec', {})).content[0].text
+    const os = (await callTool(deps(), 'get_spec', { kind: 'os-installer' })).content[0].text
+    expect(os.length).toBeLessThan(full.length / 2)
+    expect(os).toContain('"platformInstaller"')
+    expect(os).toContain('Installer conventions')
+    expect(os).toContain('%~dp0')
+    expect(os).not.toContain('blender-addon')
+    const ae = (await callTool(deps(), 'get_spec', { kind: 'ae-script' })).content[0].text
+    expect(ae).toContain('"appId": "aftereffects"')
+    expect(ae).toContain('ES3')
+    expect(ae).not.toContain('Installer conventions')
+    expect((await callTool(deps(), 'get_spec', { kind: 'nope' })).isError).toBe(true)
   })
 
   describe('custom hosts', () => {
@@ -100,7 +130,7 @@ describe('tools', () => {
       const { hosts } = parse(await callTool(deps(), 'list_hosts', {}))
       const h = hosts.find((x: any) => x.id === 'my-editor')
       expect(h.custom).toBe(true)
-      expect(h.kinds.map((k: any) => k.key)).toContain('my-editor-snippets')
+      expect(h.kinds).toContain('my-editor-snippets')
     })
 
     it('a custom kind can be used with create_tool', async () => {
@@ -256,8 +286,8 @@ describe('tools', () => {
     const mk = async (kindKey: string, name: string): Promise<{ toolId: string; toolDir: string }> =>
       parse(await callTool(deps(), 'create_tool', { kindKey, name }))
 
-    it('list_hosts surfaces notes and docs for hosts and kinds', async () => {
-      const { hosts } = parse(await callTool(deps(), 'list_hosts', {}))
+    it('list_hosts verbose surfaces notes and docs for hosts and kinds', async () => {
+      const { hosts } = parse(await callTool(deps(), 'list_hosts', { verbose: true }))
       const ae = hosts.find((h: any) => h.id === 'aftereffects')
       expect(ae.notes).toContain('ES3')
       expect(ae.docs.length).toBeGreaterThan(0)
@@ -266,9 +296,9 @@ describe('tools', () => {
       for (const h of hosts.filter((x: any) => !x.custom)) expect(h.notes, h.id).toBeTruthy()
     })
 
-    it('list_tools reports host, kind and install state', async () => {
+    it('list_tools verbose reports host, kind and install state', async () => {
       const t = await mk('ae-script', 'Listed')
-      const offline = parse(await callTool(deps(), 'list_tools', {})).find((x: any) => x.id === t.toolId)
+      const offline = parse(await callTool(deps(), 'list_tools', { verbose: true })).find((x: any) => x.id === t.toolId)
       expect(offline.host).toBe('aftereffects')
       expect(offline.kind).toBe('ae-script')
       expect(offline.installState).toContain('not running')
@@ -277,8 +307,35 @@ describe('tools', () => {
         userDataDir: userData,
         bridge: { call: async () => [{ toolId: t.toolId, state: 'installed', installedVersion: '1.0.0', updateAvailable: true, linked: true }] },
       }
-      const online = parse(await callTool(live, 'list_tools', {})).find((x: any) => x.id === t.toolId)
+      const online = parse(await callTool(live, 'list_tools', { verbose: true })).find((x: any) => x.id === t.toolId)
       expect(online).toMatchObject({ installState: 'installed', installedVersion: '1.0.0', updateAvailable: true, linked: true })
+      expect(parse(await callTool(live, 'list_tools', {}))[0]).toEqual({
+        id: t.toolId, name: 'Listed', version: '1.0.0', kind: 'ae-script', location: 'workspace', installState: 'installed', updateAvailable: true,
+      })
+    })
+
+    it('list_tools is compact, filters, and merges a tool found in the workspace and a shared folder', async () => {
+      const shared = join(root, 'shared')
+      mkdirSync(shared, { recursive: true })
+      writeFileSync(join(userData, 'settings.json'), JSON.stringify({ workspacePath: workspace, sources: [{ type: 'folder', enabled: true, path: shared }], authorName: 'Tester' }))
+      const a = await mk('ae-script', 'Alpha')
+      await mk('blender-addon', 'Beta Mesh')
+      mkdirSync(join(shared, 'Alpha'))
+      writeFileSync(join(shared, 'Alpha', 'tool.manifest.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(a.toolDir, 'tool.manifest.json'), 'utf-8')), version: '0.9.0' }))
+      writeFileSync(join(shared, 'Alpha', 'alpha.jsx'), '// a')
+
+      const rows = parse(await callTool(deps(), 'list_tools', {}))
+      expect(rows).toHaveLength(2)
+      const alpha = rows.find((r: any) => r.id === 'alpha')
+      expect(alpha).toEqual({ id: 'alpha', name: 'Alpha', version: '1.0.0', kind: 'ae-script', location: 'workspace', inSharedFolder: true, sharedVersion: '0.9.0' })
+      expect(parse(await callTool(deps(), 'list_tools', { verbose: true }))).toHaveLength(3)
+
+      const ids = async (a: Record<string, unknown>): Promise<string[]> => parse(await callTool(deps(), 'list_tools', a)).map((r: any) => r.id)
+      expect(await ids({ host: 'blender' })).toEqual(['beta-mesh'])
+      expect(await ids({ kind: 'ae-script' })).toEqual(['alpha'])
+      expect(await ids({ location: 'folder' })).toEqual(['alpha'])
+      expect(await ids({ query: 'MESH' })).toEqual(['beta-mesh'])
+      expect((await callTool(deps(), 'list_tools', { location: 'cloud' })).isError).toBe(true)
     })
 
     it('get_install_status asks the running app', async () => {
@@ -485,6 +542,187 @@ describe('tools', () => {
       expect(res.available).toBe(false)
       expect(res.message).toEqual(expect.any(String))
       expect((await callTool(deps(), 'test_tool', { toolId: 'ghost' })).isError).toBe(true)
+    })
+  })
+
+  describe('path-based transfer, hashes and installer checks', () => {
+    const sha = (s: string | Buffer): string => createHash('sha256').update(s).digest('hex')
+    let src: string
+    const put = (rel: string, content: string | Buffer): void => {
+      mkdirSync(join(src, ...rel.split('/').slice(0, -1)), { recursive: true })
+      writeFileSync(join(src, ...rel.split('/')), content)
+    }
+    beforeEach(() => {
+      src = join(root, 'agent-project', 'My Tool')
+      mkdirSync(src, { recursive: true })
+    })
+
+    it('get_workspace reports the folder, write access and the handoff route; tools/list carries the path', async () => {
+      const ws = parse(await callTool(deps(), 'get_workspace', {}))
+      expect(ws).toMatchObject({ workspacePath: workspace, exists: true, hubCanWrite: true })
+      expect(ws.fileHandoff).toContain('fromPath')
+      const list = await handleRpc(deps(), { id: 9, method: 'tools/list' })
+      const create = ((list?.result as any).tools as any[]).find((t) => t.name === 'create_tool')
+      expect(create.description).toContain(workspace)
+      writeFileSync(join(userData, 'settings.json'), '{}')
+      expect(parse(await callTool(deps(), 'get_workspace', {})).workspacePath).toBeNull()
+    })
+
+    it('create_tool copies a folder from fromPath without starter files, skips never-stored files and fixes line endings', async () => {
+      put('install.bat', '@echo off\necho hi\nexit /b 0\n')
+      put('install.sh', '#!/bin/bash\r\necho hi\r\n')
+      put('app/main.py', 'print("hi")\n')
+      put('app/data.bin', Buffer.from([0, 1, 2, 3]))
+      put('.env', 'SECRET=1')
+      put('node_modules/x/index.js', '//')
+      const res = await callTool(deps(), 'create_tool', { kindKey: 'os-installer', name: 'Sheet Tool', fromPath: src })
+      expect(res.isError).toBeUndefined()
+      const out = parse(res)
+      expect(out.files.sort()).toEqual(['app/data.bin', 'app/main.py', 'install.bat', 'install.sh', 'tool.manifest.json'])
+      expect(out.copiedFromPath).toBe(4)
+      expect(out.normalizedLineEndings.sort()).toEqual(['install.bat', 'install.sh'])
+      expect(readFileSync(join(out.toolDir, 'install.bat'), 'utf-8')).toBe('@echo off\r\necho hi\r\nexit /b 0\r\n')
+      expect(readFileSync(join(out.toolDir, 'install.sh'), 'utf-8')).toBe('#!/bin/bash\necho hi\n')
+      expect(readFileSync(join(out.toolDir, 'app', 'data.bin'))).toEqual(Buffer.from([0, 1, 2, 3]))
+      expect(existsSync(join(out.toolDir, '.env'))).toBe(false)
+      expect(readFileSync(join(src, 'install.bat'), 'utf-8')).toBe('@echo off\necho hi\nexit /b 0\n')
+
+      const v = parse(await callTool(deps(), 'verify_files', { toolId: out.toolId, fromPath: src }))
+      expect(v).toMatchObject({ allMatch: true, matched: 2, differ: [], missing: [], extraInTool: [] })
+      expect(v.lineEndingsOnly.sort()).toEqual(['install.bat', 'install.sh'])
+    })
+
+    it('create_tool takes the id and fields of a tool.manifest.json in fromPath, and file lists with { from, to }', async () => {
+      put('tool.manifest.json', JSON.stringify({ id: 'from-disk', description: 'From disk', icon: 'box' }))
+      put('readme.txt', 'r')
+      const lone = join(root, 'agent-project', 'extra.py')
+      writeFileSync(lone, 'x = 1\n')
+      const out = parse(
+        await callTool(deps(), 'create_tool', { kindKey: 'os-installer', name: 'Disk Tool', fromPath: [src, { from: lone, to: 'lib/extra.py' }], manifest: { icon: 'wrench' } })
+      )
+      expect(out.toolId).toBe('from-disk')
+      const m = JSON.parse(readFileSync(join(out.toolDir, 'tool.manifest.json'), 'utf-8'))
+      expect(m).toMatchObject({ id: 'from-disk', description: 'From disk', icon: 'wrench', toolType: 'os_tool' })
+      expect(readFileSync(join(out.toolDir, 'lib', 'extra.py'), 'utf-8')).toBe('x = 1\n')
+      expect(existsSync(join(out.toolDir, 'install.bat'))).toBe(false)
+    })
+
+    it('create_tool with only a manifest makes a scaffold, and starterFiles overrides the default', async () => {
+      const bare = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Bare', manifest: { icon: 'box' } }))
+      expect(bare.files).toEqual(['tool.manifest.json'])
+      const forced = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Forced', manifest: { icon: 'box' }, starterFiles: true }))
+      expect(forced.files).toContain('forced.jsx')
+      const legacy = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Legacy' }))
+      expect(legacy.files).toContain('legacy.jsx')
+    })
+
+    it('fromPath refuses relative paths, missing paths, and folders that contain the workspace; nothing is created', async () => {
+      for (const bad of ['relative/dir', join(root, 'missing'), root, [join(root, 'agent-project'), 42]]) {
+        const res = await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Refused', fromPath: bad })
+        expect(res.isError, JSON.stringify(bad)).toBe(true)
+      }
+      expect(existsSync(join(workspace, 'Refused'))).toBe(false)
+      const escape = await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Escape2', fromPath: [{ from: src, to: '../out' }] })
+      expect(escape.isError).toBe(true)
+      expect(existsSync(join(workspace, 'Escape2'))).toBe(false)
+    })
+
+    it('update_tool applies fromPath, then files, then patches, keeps id/version and normalises .bat', async () => {
+      const t = parse(await callTool(deps(), 'create_tool', { kindKey: 'os-installer', name: 'Updatable' }))
+      put('install.bat', '@echo off\nREM v2\n')
+      put('lib/a.py', 'A = 1\n')
+      put('tool.manifest.json', JSON.stringify({ id: 'hijack', version: '9.9.9', description: 'Disk desc' }))
+      const res = parse(
+        await callTool(deps(), 'update_tool', {
+          toolId: t.toolId,
+          fromPath: src,
+          files: [{ path: 'lib/b.py', content: 'B = 1\n' }],
+          patches: [{ path: 'lib/a.py', find: 'A = 1', replace: 'A = 2' }, { path: 'install.bat', find: 'REM v2', replace: 'REM v3' }],
+        })
+      )
+      expect(res.valid).toBe(true)
+      expect(res.normalizedLineEndings).toEqual(['install.bat'])
+      expect(readFileSync(join(t.toolDir, 'install.bat'), 'utf-8')).toBe('@echo off\r\nREM v3\r\n')
+      expect(readFileSync(join(t.toolDir, 'lib', 'a.py'), 'utf-8')).toBe('A = 2\n')
+      expect(readFileSync(join(t.toolDir, 'lib', 'b.py'), 'utf-8')).toBe('B = 1\n')
+      const m = JSON.parse(readFileSync(join(t.toolDir, 'tool.manifest.json'), 'utf-8'))
+      expect(m).toMatchObject({ id: t.toolId, version: '1.0.0', description: 'Disk desc' })
+      expect(parse(await callTool(deps(), 'update_tool', { toolId: t.toolId, fromPath: src })).changed).toBeGreaterThan(0)
+    })
+
+    it('get_tool returns sha256 per file, listOnly omits contents, and verify_files reports matches, diffs and missing files', async () => {
+      const t = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Hashed', files: [{ path: 'lib/u.jsx', content: '// u\n' }] }))
+      const full = parse(await callTool(deps(), 'get_tool', { toolId: t.toolId }))
+      expect(full.files.find((f: any) => f.path === 'lib/u.jsx')).toMatchObject({ sha256: sha('// u\n'), content: '// u\n' })
+      const list = parse(await callTool(deps(), 'get_tool', { toolId: t.toolId, listOnly: true, paths: ['lib/'] }))
+      expect(list.files).toEqual([{ path: 'lib/u.jsx', size: 5, sha256: sha('// u\n') }])
+
+      const v = parse(
+        await callTool(deps(), 'verify_files', { toolId: t.toolId, files: { 'lib/u.jsx': sha('// u\n'), 'hashed.jsx': sha('other'), 'gone.jsx': sha('x') } })
+      )
+      expect(v).toMatchObject({ allMatch: false, matched: 1, missing: ['gone.jsx'] })
+      expect(v.differ.map((d: any) => d.path)).toEqual(['hashed.jsx'])
+      expect(v.extraInTool).toBeUndefined()
+      expect((await callTool(deps(), 'verify_files', { toolId: t.toolId })).isError).toBe(true)
+      expect((await callTool(deps(), 'verify_files', { toolId: t.toolId, files: { a: 'nothex' } })).isError).toBe(true)
+    })
+
+    it('verify_files with fromPath lists stale files left in the tool', async () => {
+      put('a.jsx', '// a\n')
+      const t = parse(await callTool(deps(), 'create_tool', { kindKey: 'ae-script', name: 'Stale', fromPath: src }))
+      writeFileSync(join(t.toolDir, 'old.jsx'), '// old')
+      put('a.jsx', '// a2\n')
+      const v = parse(await callTool(deps(), 'verify_files', { toolId: t.toolId, fromPath: src }))
+      expect(v.allMatch).toBe(false)
+      expect(v.differ.map((d: any) => d.path)).toEqual(['a.jsx'])
+      expect(v.extraInTool).toEqual(['old.jsx'])
+    })
+
+    it('a fresh os-installer passes validate_tool with CRLF install.bat', async () => {
+      const t = parse(await callTool(deps(), 'create_tool', { kindKey: 'os-installer', name: 'Fresh Installer' }))
+      expect(readFileSync(join(t.toolDir, 'install.bat'), 'utf-8')).toContain('\r\n')
+      const v = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+      expect(v.valid).toBe(true)
+      expect(v.warnings).toEqual([])
+      expect(v.payloadChecks.installer).toBe(true)
+    })
+
+    it('validate_tool checks installer paths, types, line endings and script references, and fix=true converts line endings', async () => {
+      const t = parse(await callTool(deps(), 'create_tool', { kindKey: 'os-installer', name: 'Broken Installer' }))
+      writeFileSync(join(t.toolDir, 'install.bat'), '@echo off\ncopy "%~dp0payload\\app.dll" "%APPDATA%"\ncopy "%~dp0bin\\real.exe" .\n')
+      writeFileSync(join(t.toolDir, 'install.sh'), 'echo hi\r\ncp "$(dirname "$0")/payload/app.so" ~\r\n')
+      mkdirSync(join(t.toolDir, 'bin'))
+      writeFileSync(join(t.toolDir, 'bin', 'real.exe'), 'MZ')
+      const manifestPath = join(t.toolDir, 'tool.manifest.json')
+      const m = JSON.parse(readFileSync(manifestPath, 'utf-8'))
+      m.platformInstaller = { windows: { type: 'bat', path: 'Install.BAT' }, mac: { type: 'zip', path: 'install.sh' } }
+      writeFileSync(manifestPath, JSON.stringify(m))
+
+      const v = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+      const errors = v.errors.join('\n')
+      const warnings = v.warnings.join('\n')
+      expect(v.valid).toBe(false)
+      expect(errors).toContain('differs in case')
+      expect(errors).toContain('platformInstaller.mac.type')
+      expect(errors).toContain('install.sh: Has CRLF')
+      expect(warnings).toContain('install.bat: Has LF')
+      expect(warnings).toContain('No shebang')
+      expect(warnings).toMatch(/install\.bat: References "payload\/app\.dll"/)
+      expect(warnings).not.toContain('real.exe')
+      expect(warnings).toMatch(/install\.sh: References "payload\/app\.so"/)
+      expect(v.suggestedFixes).toEqual(expect.arrayContaining(['install.bat: line endings -> CRLF', 'install.sh: line endings -> LF']))
+
+      const fixed = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId, fix: true }))
+      expect(fixed.applied).toEqual(expect.arrayContaining(['install.bat: line endings -> CRLF', 'install.sh: line endings -> LF']))
+      expect(readFileSync(join(t.toolDir, 'install.bat'), 'utf-8')).not.toMatch(/[^\r]\n/)
+      expect(readFileSync(join(t.toolDir, 'install.sh'), 'utf-8')).not.toContain('\r')
+      expect(fixed.errors.join('\n')).not.toContain('CRLF')
+
+      m.platformInstaller = { windows: { type: 'bat', path: '../outside.bat' } }
+      writeFileSync(manifestPath, JSON.stringify(m))
+      const outside = parse(await callTool(deps(), 'validate_tool', { toolId: t.toolId }))
+      expect(outside.errors.join('\n')).toContain('outside the tool folder')
+      expect(outside.warnings.join('\n')).toContain('no "mac" entry')
     })
   })
 

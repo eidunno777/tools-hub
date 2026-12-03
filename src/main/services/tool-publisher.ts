@@ -17,7 +17,7 @@ import {
   getKind,
   toKebab,
 } from '../../shared/tool-kinds'
-import { copyToolDir, hashToolDir, listToolFiles } from './tool-files'
+import { copyToolDir, hashToolDir, listToolFiles, normalizeLineEndings } from './tool-files'
 import { getPublishRecord, savePublishRecord } from './publish-state'
 import { validateManifest } from './catalog-scanner'
 
@@ -68,6 +68,8 @@ export interface CreateToolSpec {
   name: string
   id?: string
   description?: string
+  /** Write the kind's starter payload files. Default true; false creates a manifest-only scaffold. */
+  starter?: boolean
 }
 
 export interface CreateToolOk {
@@ -149,14 +151,14 @@ export function createTool(
     author: ctx.authorName || 'Unknown',
   }
   const manifest = buildManifestForKind(kind, kspec)
-  const starters = buildStarterFiles(kind, kspec)
+  const starters = spec.starter === false ? [] : buildStarterFiles(kind, kspec)
 
   try {
     mkdirSync(toolDir, { recursive: true })
     for (const f of starters) {
       const to = join(toolDir, ...f.path.split('/'))
       mkdirSync(dirname(to), { recursive: true })
-      writeFileSync(to, f.content)
+      writeFileSync(to, normalizeLineEndings(f.path, Buffer.from(f.content, 'utf-8')))
     }
     writeRawManifest(toolDir, manifest as unknown as Record<string, unknown>)
   } catch (err) {
