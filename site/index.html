@@ -109,33 +109,39 @@
     <div class="stepper reveal">
       <div class="steptext">
         <div class="panes" id="panes" aria-live="polite">
-          <article class="pane on" data-step="1"><span class="n">1 of 4</span><h3>Connect your agent</h3><p>Connect Cursor, Claude or Codex once in Settings. Tools Hub installs its MCP connection and skill for you.</p></article>
-          <article class="pane" data-step="2"><span class="n">2 of 4</span><h3>Ask for a tool</h3><p>Name Tools Hub in your request so the agent uses the connection. No agent connected? New tool in the app writes the prompt for you.</p></article>
-          <article class="pane" data-step="3"><span class="n">3 of 4</span><h3>Installed where it belongs</h3><p>Tools Hub puts it in the right place for that app and links it live. It shows up as a draft, ready to test.</p></article>
-          <article class="pane" data-step="4"><span class="n">4 of 4</span><h3>Sync everywhere</h3><p>Publish to your shared folder and every machine and teammate sees Update. One click, or Update all.</p></article>
+          <article class="pane on" data-step="1"><span class="n">1 of 5</span><h3>Quick setup</h3><p>First launch asks what you are here to do: install shared tools, make your own, or both. Your apps are found automatically, and skipping is always safe.</p></article>
+          <article class="pane" data-step="2"><span class="n">2 of 5</span><h3>Connect your agent</h3><p>Connect your AI agent once, during setup or later in Settings. Tools Hub installs its MCP connection and skill for you.</p></article>
+          <article class="pane" data-step="3"><span class="n">3 of 5</span><h3>Ask for a tool</h3><p>Ask your agent for a &ldquo;Tools Hub tool&rdquo; so it uses the connection. No copy-paste needed. No agent connected? New tool in the app writes the prompt for you.</p></article>
+          <article class="pane" data-step="4"><span class="n">4 of 5</span><h3>Installed where it belongs</h3><p>Tools Hub puts it in the right place for that app and links it live. It shows up as a draft, ready to test.</p></article>
+          <article class="pane" data-step="5"><span class="n">5 of 5</span><h3>Sync everywhere</h3><p>Publish to your shared folder and every machine and teammate sees Update. One click, or Update all.</p></article>
         </div>
         <div class="dots" id="dots" role="group" aria-label="Workflow steps">
-          <button type="button" class="on" data-go="1" aria-label="Step 1: Connect your agent"></button>
-          <button type="button" data-go="2" aria-label="Step 2: Ask for a tool"></button>
-          <button type="button" data-go="3" aria-label="Step 3: Installed where it belongs"></button>
-          <button type="button" data-go="4" aria-label="Step 4: Sync everywhere"></button>
+          <button type="button" class="on" data-go="1" aria-label="Step 1: Quick setup"></button>
+          <button type="button" data-go="2" aria-label="Step 2: Connect your agent"></button>
+          <button type="button" data-go="3" aria-label="Step 3: Ask for a tool"></button>
+          <button type="button" data-go="4" aria-label="Step 4: Installed where it belongs"></button>
+          <button type="button" data-go="5" aria-label="Step 5: Sync everywhere"></button>
         </div>
       </div>
       <div class="stage" id="stage" data-active="1">
         <div class="shots">
-          <div class="scene on" data-scene="1"><div class="plate"><div class="cap">Settings &middot; AI Agents</div>
+          <div class="scene on" data-scene="1"><div class="plate"><div class="cap">First launch</div>
+            <ul class="intent"><li class="rise" style="--i:0"><div><b>Install tools my team shares</b><small>Use tools from a shared folder or GitHub</small></div></li><li class="rise sel" style="--i:1"><div><b>Make my own tools with AI</b><small>Build tools for your apps with an AI assistant</small></div><span class="badge ok">Selected</span></li><li class="rise" style="--i:2"><div><b>Both</b><small>Use shared tools and make your own</small></div></li></ul>
+            <div class="note rise" style="--i:4"><i></i>A Get started checklist then ticks off as you go.</div>
+          </div></div>
+          <div class="scene" data-scene="2"><div class="plate"><div class="cap">Settings &middot; AI Agents</div>
             <div class="s1"><ul class="agents"><li class="rise" style="--i:0"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Cursor</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:1"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Claude Desktop</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:2"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Claude Code</b><span class="ok"><i></i>Connected</span></li><li class="rise" style="--i:3"><span class="gl"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><b>Codex</b><span class="ok"><i></i>Connected</span></li></ul><div class="wire v2 rise" style="--i:4"><i></i></div><div class="hubcard rise" style="--i:5"><img src="assets/icon.png" alt=""><b>Tools Hub</b><span class="tags"><em>MCP</em><em>Skill</em></span></div></div>
           </div></div>
-          <div class="scene" data-scene="2"><div class="plate"><div class="cap">Your agent</div>
+          <div class="scene" data-scene="3"><div class="plate"><div class="cap">Your agent</div>
             <div class="chat"><div class="bubble me rise" style="--i:0">Use <span class="mention">Tools Hub</span> to make an After Effects script that trims a layer to the comp.</div>
             <ul class="doing"><li class="rise" style="--i:2"><span class="tick"></span>Creating Trim to Comp</li><li class="rise" style="--i:3"><span class="tick"></span>Installing into After Effects</li><li class="rise" style="--i:4"><span class="tick"></span>Ready to use</li></ul>
             <div class="tcard app rise" style="--i:5"><img class="hi" src="assets/apps/ae.svg" alt=""><div><b>Trim to Comp</b><small>After Effects</small></div><div class="end"><span class="badge draft">Draft</span></div></div></div>
           </div></div>
-          <div class="scene" data-scene="3"><div class="plate"><div class="cap">Where each tool lives</div>
+          <div class="scene" data-scene="4"><div class="plate"><div class="cap">Where each tool lives</div>
             <div class="routes"><div class="route rise" style="--i:1"><div class="tcard sm"><span class="ico"></span><div><b>Trim to Comp</b><small>Script</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/ae.svg" alt=""><div><b>After Effects</b><code>Scripts/ScriptUI Panels</code></div></div></div><div class="route rise" style="--i:2"><div class="tcard sm"><span class="ico"></span><div><b>Clean Mesh</b><small>Add-on</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/blender.svg" alt=""><div><b>Blender</b><code>scripts/addons</code></div></div></div><div class="route rise" style="--i:3"><div class="tcard sm"><span class="ico"></span><div><b>Scatter</b><small>Package</small></div></div><span class="wire h"></span><div class="dest"><img src="assets/apps/houdini.svg" alt=""><div><b>Houdini</b><code>packages</code></div></div></div></div>
             <div class="note rise" style="--i:4"><i></i>Linked live. Edit the file and the app updates.</div>
           </div></div>
-          <div class="scene" data-scene="4"><div class="plate"><div class="cap">Everyone, up to date</div>
+          <div class="scene" data-scene="5"><div class="plate"><div class="cap">Everyone, up to date</div>
             <div class="hubnode rise" style="--i:0"><span class="fic2"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.6 1.2A3.4 3.4 0 0117 18z"/></svg></span><span><b>Shared folder</b><small>Trim to Comp 1.1.0</small></span></div>
             <div class="stem"></div>
             <div class="devs"><div class="dev rise" style="--i:1"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><b>Studio PC</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div><div class="dev rise" style="--i:2"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></svg><b>Laptop</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div><div class="dev rise" style="--i:3"><svg viewBox="0 0 24 24" fill="none" stroke="#121416" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg><b>Sam's Mac</b><small>Trim to Comp</small><span class="sync"><span class="badge upd b1">Update</span><span class="badge ok b2">Up to date</span></span></div></div>
