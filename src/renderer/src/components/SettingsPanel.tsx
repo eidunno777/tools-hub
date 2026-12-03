@@ -32,17 +32,21 @@ type SectionId = 'tools' | 'ai' | 'warnings' | 'hosts'
 interface Props {
   onClose: () => void
   onSourcesChanged: () => void
+  /** Open with the shared-folders list or the AI Agents section expanded. */
+  focus?: 'shared' | 'ai'
+  /** Called after the first-run flag is reset, so the app can show the setup modal. */
+  onRerunSetup: () => void
 }
 
 function slugify(path: string): string {
   return path.replace(/[^a-zA-Z0-9]/g, '-').replace(/-+/g, '-').toLowerCase().slice(-40)
 }
 
-export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
+export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   // Accordion: only one section open at a time; clicking the open one closes it.
-  const [sharedOpen, setSharedOpen] = useState(false)
-  const [openSection, setOpenSection] = useState<SectionId | null>('tools')
+  const [sharedOpen, setSharedOpen] = useState(focus === 'shared')
+  const [openSection, setOpenSection] = useState<SectionId | null>(focus === 'ai' ? 'ai' : 'tools')
   const toggleSection = (id: SectionId) => setOpenSection((cur) => (cur === id ? null : id))
   const [addingRepo, setAddingRepo] = useState(false)
   const [repoInput, setRepoInput] = useState('')
@@ -632,6 +636,20 @@ export function SettingsPanel({ onClose, onSourcesChanged }: Props) {
               )}
             </div>
           </SettingsAccordion>
+
+          <div className="pt-1 pb-2">
+            <button
+              onClick={async () => {
+                if (!settings) return
+                await persist({ ...settings, onboardingComplete: false, checklistDismissed: false }, { rescan: false })
+                onRerunSetup()
+              }}
+              className="text-xs text-white/40 hover:text-white/70 transition-colors"
+              title="Walk through the welcome setup again. Your sources and workspace are kept."
+            >
+              Re-run setup
+            </button>
+          </div>
         </div>
       </div>
     </>

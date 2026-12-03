@@ -68,4 +68,10 @@ export interface HubSettings {
   defaultPublishTarget?: string
   /** Author name written into new/published manifests. */
   authorName?: string
+  /** What the user said they're here to do (first-run). Drives the setup screens and Get Started checklist. */
+  intent?: UserIntent
+  /** True once the user closed the Get Started checklist. */
+  checklistDismissed?: boolean
 }
+
+export type UserIntent = 'install' | 'author' | 'both'

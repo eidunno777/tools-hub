@@ -77,6 +77,11 @@ function createWindow(): BrowserWindow {
   return mainWindow
 }
 
+// Dev only: run against a throwaway profile, e.g. to see the first-run experience without touching real settings.
+if (!app.isPackaged && process.env['TOOLS_HUB_USER_DATA']) {
+  app.setPath('userData', process.env['TOOLS_HUB_USER_DATA'])
+}
+
 // An AI app (ChatGPT/Codex, Claude, Cursor) launches this exe with mcp-server.js to serve MCP over
 // stdio, which only works under ELECTRON_RUN_AS_NODE=1 (a GUI-subsystem Electron process can't read
 // piped stdin on Windows). If a client drops that env var we'd otherwise boot the whole app and pop

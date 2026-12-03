@@ -14,10 +14,12 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { OnboardingModal } from './components/OnboardingModal'
 import { NewToolModal } from './components/NewToolModal'
 import { EditToolModal } from './components/EditToolModal'
-import { CopyAiPromptButton } from './components/CopyAiPromptButton'
 import { useTools, hasUpdate } from './hooks/useTools'
 import { useHosts } from './hooks/useHosts'
 import { initHostSetup } from './hooks/useHostSetup'
+import { ensureWorkspace } from './lib/workspace'
+import { GetStartedCard } from './components/GetStartedCard'
+import { useOnboardingProgress } from './hooks/useOnboardingProgress'
 import { AuthoringContext } from './hooks/authoring-context'
 import type { HubSettings } from '../../shared/settings-types'
 
@@ -54,6 +56,8 @@ export default function App() {
   const [editingToolId, setEditingToolId] = useState<string | null>(null)
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(true)
+  const [settingsFocus, setSettingsFocus] = useState<'shared' | 'ai' | undefined>()
+  const progress = useOnboardingProgress(settings, allToolStates, showSettings)
   const { items: unmanaged, reload: reloadUnmanaged } = useUnmanaged()
   const [confirm, setConfirm] = useState<{ items: ConfirmItem[]; mode: 'import' | 'in-place' } | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -63,11 +67,21 @@ export default function App() {
   const addPaths = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return
-      const s = await window.api.getSettings()
-      if (!s.workspacePath) {
-        toast.error('Choose a workspace folder first.')
-        setShowSettings(true)
-        return
+      const before = await window.api.getSettings()
+      let s = before
+      if (!before.workspacePath) {
+        try {
+          s = await ensureWorkspace()
+        } catch {
+          /* handled below */
+        }
+        if (!s.workspacePath) {
+          toast.error('Could not set up a workspace folder. Choose one in Settings.')
+          setShowSettings(true)
+          return
+        }
+        setSettings(s)
+        refresh()
       }
       const res = await window.api.analyzeImport(paths)
       if (!res.ok) {
@@ -76,7 +90,7 @@ export default function App() {
       }
       setConfirm({ items: res.items, mode: 'import' })
     },
-    []
+    [refresh]
   )
 
   const pickAndAdd = useCallback(
@@ -150,6 +164,21 @@ export default function App() {
   const handleSourcesChanged = () => {
     window.api.getSettings().then(setSettings).catch(() => {})
     refresh()
+  }
+
+  const openSettings = (focus?: 'shared' | 'ai') => {
+    setSettingsFocus(focus)
+    setShowSettings(true)
+  }
+
+  const dismissChecklist = async () => {
+    const current = await window.api.getSettings()
+    setSettings(await window.api.setSettings({ ...current, checklistDismissed: true }))
+  }
+
+  const handleRerunSetup = () => {
+    setShowSettings(false)
+    window.api.getSettings().then(setSettings).catch(() => {})
   }
 
   const showOnboarding = !settingsLoading && settings !== null && !settings.onboardingComplete
@@ -241,15 +270,21 @@ export default function App() {
         selected={selectedCategory}
         onSelect={setSelectedCategory}
         settingsOpen={showSettings}
-        onToggleSettings={() => setShowSettings((v) => !v)}
+        onToggleSettings={() => {
+          setSettingsFocus(undefined)
+          setShowSettings((v) => !v)
+        }}
         updatesOnly={updatesOnly}
         onToggleUpdatesOnly={() => setUpdatesOnly((v) => !v)}
         updateCount={updateCount}
         settingsPanel={
           showSettings && (
             <SettingsPanel
+              key={settingsFocus ?? 'default'}
+              focus={settingsFocus}
               onClose={() => setShowSettings(false)}
               onSourcesChanged={handleSourcesChanged}
+              onRerunSetup={handleRerunSetup}
             />
           )
         }
@@ -298,6 +333,17 @@ export default function App() {
           </div>
         ) : (
         <>
+        {progress && (
+          <GetStartedCard
+            progress={progress}
+            onDismiss={dismissChecklist}
+            actions={{
+              source: () => openSettings('shared'),
+              ai: () => openSettings('ai'),
+              create: () => setShowNewTool(true),
+            }}
+          />
+        )}
         <div ref={needsSetupRef}>
           <NeedsSetupSection
             items={unmanaged}
@@ -337,22 +383,40 @@ export default function App() {
           </div>
         )}
         {allToolStates.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-20 text-white/30">
-            <p className="text-sm">No tools yet</p>
-            <div className="mt-4 flex flex-col items-center gap-2">
-              <button
-                onClick={() => setShowNewTool(true)}
-                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-              >
-                Create your first tool →
-              </button>
-              <button
-                onClick={() => setShowSettings(true)}
-                className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-              >
-                Add a shared folder or GitHub source →
-              </button>
-              <CopyAiPromptButton subtle />
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <p className="text-sm font-medium text-white/70">No tools yet</p>
+            <p className="mt-1 max-w-xs text-xs text-white/40 text-balance">
+              {settings?.intent === 'install'
+                ? 'A tool is a script or plugin for one of your apps. Add the folder your team shares to see them here.'
+                : settings?.intent === 'author'
+                  ? 'A tool is a script or plugin for one of your apps. Describe one and your AI builds it for you.'
+                  : 'A tool is a script or plugin for one of your apps. Add a shared folder to get your team\u2019s tools, or make your own.'}
+            </p>
+            <div className="mt-5 flex flex-col items-center gap-2">
+              {settings?.intent !== 'author' && (
+                <button
+                  onClick={() => openSettings('shared')}
+                  className={
+                    settings?.intent === 'install'
+                      ? 'px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 transition-colors'
+                      : 'text-xs text-blue-400 hover:text-blue-300 transition-colors'
+                  }
+                >
+                  {settings?.intent === 'install' ? 'Add a shared folder' : 'Add a shared folder or GitHub source →'}
+                </button>
+              )}
+              {settings?.intent !== 'install' && (
+                <button
+                  onClick={() => setShowNewTool(true)}
+                  className={
+                    settings?.intent === 'author'
+                      ? 'px-4 py-2 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30 transition-colors'
+                      : 'text-xs text-blue-400 hover:text-blue-300 transition-colors'
+                  }
+                >
+                  {settings?.intent === 'author' ? 'Create your first tool' : 'Create your first tool →'}
+                </button>
+              )}
             </div>
           </div>
         )}

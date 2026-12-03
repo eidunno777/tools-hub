@@ -137,6 +137,8 @@ export function loadSettings(): HubSettings {
     workspacePath: parsed.workspacePath,
     defaultPublishTarget: parsed.defaultPublishTarget,
     authorName: parsed.authorName,
+    intent: parsed.intent,
+    checklistDismissed: parsed.checklistDismissed,
   }
   if (needsMigration) {
     settings.sources = settings.sources.map((x) => (x.githubTokenInsecure ? { ...x, githubTokenInsecure: undefined } : x))

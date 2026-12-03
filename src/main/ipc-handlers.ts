@@ -837,9 +837,15 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('set-settings', (_, settings: HubSettings): HubSettings => {
-    // Author name and publish target don't affect what is scanned or detected.
+    // Author name, publish target and first-run state don't affect what is scanned or detected.
     const strip = (s: HubSettings): string =>
-      JSON.stringify({ ...s, authorName: undefined, defaultPublishTarget: undefined })
+      JSON.stringify({
+        ...s,
+        authorName: undefined,
+        defaultPublishTarget: undefined,
+        intent: undefined,
+        checklistDismissed: undefined,
+      })
     const affectsCatalog = strip(redactSettings(loadSettings())) !== strip(settings)
     saveSettings(settings)
     syncHosts()

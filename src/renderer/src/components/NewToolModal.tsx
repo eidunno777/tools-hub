@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, FolderOpen, Sparkles } from 'lucide-react'
+import { X, FolderOpen, Sparkles, Zap } from 'lucide-react'
 import { listKindHosts } from '../../../shared/tool-kinds'
 import type { HubSettings } from '../../../shared/settings-types'
 import type { McpClientStatus } from '../../../shared/authoring-types'
 import { CopyAiPromptButton } from './CopyAiPromptButton'
+import { ensureWorkspace } from '../lib/workspace'
+import { useAuthoring } from '../hooks/authoring-context'
 
 interface Props {
   onClose: () => void
@@ -14,13 +16,12 @@ const INPUT =
 
 export function NewToolModal({ onClose }: Props) {
   const hosts = useMemo(() => listKindHosts(), [])
+  const { refreshSources } = useAuthoring()
   const [settings, setSettings] = useState<HubSettings | null>(null)
-  const [clients, setClients] = useState<McpClientStatus[]>([])
+  const [clients, setClients] = useState<McpClientStatus[] | null>(null)
   const [hostId, setHostId] = useState(hosts[0]?.id ?? '')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [connecting, setConnecting] = useState<string | null>(null)
-  const [note, setNote] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   // A click only counts as "outside" if it also *started* on the backdrop. Dragging to select text
   // and releasing over the backdrop fires a click on it, which used to close the dialog.
@@ -40,32 +41,26 @@ export function NewToolModal({ onClose }: Props) {
   })
 
   useEffect(() => {
-    window.api.getSettings().then(setSettings)
-    window.api.getMcpStatus().then(setClients)
+    // First author action: create the default workspace instead of asking the user to pick one.
+    window.api.getSettings().then(async (s) => {
+      if (s.workspacePath) return setSettings(s)
+      try {
+        setSettings(await ensureWorkspace())
+        refreshSources()
+      } catch {
+        setSettings(s)
+      }
+    })
+    window.api.getMcpStatus().then(setClients).catch(() => setClients([]))
   }, [])
 
-  const connected = clients.filter((c) => c.connected)
-  const connectable = clients.filter((c) => c.detected && !c.connected)
+  const connected = (clients ?? []).filter((c) => c.connected)
   const noWorkspace = settings !== null && !settings.workspacePath
 
   const chooseWorkspace = async () => {
     const path = await window.api.openFolderDialog()
     if (!path || !settings) return
     setSettings(await window.api.setSettings({ ...settings, workspacePath: path }))
-  }
-
-  const connect = async (targets: McpClientStatus[], key: string) => {
-    setConnecting(key)
-    const results = await window.api.connectMcp(targets.map((t) => t.id))
-    const failed = results.filter((r) => !r.ok)
-    const okTargets = targets.filter((t) => results.find((r) => r.id === t.id)?.ok)
-    setNote(
-      failed.length
-        ? failed.map((r) => `${r.label}: ${r.error ?? 'could not update config'}`).join(' · ')
-        : okTargets.map((t) => `${t.label}: ${t.restartHint}${t.usageNote ? ` ${t.usageNote}` : ''}`).join(' ')
-    )
-    setClients(await window.api.getMcpStatus())
-    setConnecting(null)
   }
 
   return (
@@ -100,6 +95,31 @@ export function NewToolModal({ onClose }: Props) {
               </button>
             </div>
           )}
+
+          {clients !== null &&
+            (connected.length > 0 ? (
+              <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-blue-200">
+                  <Zap size={12} /> Faster: ask your AI agent directly
+                </p>
+                <p className="mt-1 text-[11px] text-white/50">
+                  Your agent is connected. Ask it to make a "Tools Hub tool" and describe what you want. It builds and installs it. No copy-paste needed.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-white/70">
+                  <Zap size={12} /> Faster: ask your AI agent directly
+                </p>
+                <p className="mt-1 text-[11px] text-white/40">
+                  Connect your agent in Settings → AI Agents, then ask it to make a "Tools Hub tool" and describe what you want. No copy-paste needed.
+                </p>
+              </div>
+            ))}
+
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+            {connected.length > 0 ? 'Or copy a prompt for any AI app' : 'Copy a prompt for any AI app'}
+          </p>
 
           <div>
             <label className="text-[11px] text-white/40">Host app</label>
@@ -136,43 +156,9 @@ export function NewToolModal({ onClose }: Props) {
             />
           </div>
 
-          <div className="text-[10px] text-white/35 space-y-1.5">
-            <p>
-              {connected.length > 0
-                ? `Paste the prompt into ${connected.map((c) => c.label).join(', ')}. It builds the tool in your workspace and installs it.`
-                : 'Paste the prompt into any AI app. If it gives you a zip, drop it onto Tools Hub and it installs automatically.'}
-            </p>
-            {connectable.length > 0 && (
-              <p>
-                Skip the zip:{' '}
-                {connectable.map((c, i) => (
-                  <span key={c.id}>
-                    {i > 0 && ' · '}
-                    <button
-                      onClick={() => connect([c], c.id)}
-                      disabled={connecting !== null}
-                      className="text-blue-300 hover:text-blue-200 disabled:opacity-40"
-                    >
-                      connect {c.label}
-                    </button>
-                  </span>
-                ))}
-                {connectable.length > 1 && (
-                  <>
-                    {' · '}
-                    <button
-                      onClick={() => connect(connectable, 'all')}
-                      disabled={connecting !== null}
-                      className="text-blue-300 hover:text-blue-200 disabled:opacity-40"
-                    >
-                      connect all
-                    </button>
-                  </>
-                )}
-              </p>
-            )}
-            {note && <p className="text-emerald-300/80">{note}</p>}
-          </div>
+          <p className="text-[10px] text-white/35">
+            Paste it into your AI app. If it returns a zip, drop it onto Tools Hub and it installs automatically.
+          </p>
         </div>
 
         <div className="flex justify-end px-5 py-3 border-t border-white/10">

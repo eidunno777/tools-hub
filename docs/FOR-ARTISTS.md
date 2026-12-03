@@ -5,6 +5,18 @@ Two things in one:
 1. **One structure for all your apps.** Scripts, plugins and presets for After Effects, Cinema 4D, Houdini, Photoshop, Blender and the rest live in one place. Click **Install**, and new versions show an **Update** button. Any app can be added.
 2. **Built for AI authoring.** Describe a tool to any AI. It is installed for testing, then published so your team gets it on every machine.
 
+## First run
+
+The first time you open Tools Hub, a short setup asks what brings you here:
+
+- **Install tools my team shares:** choose the shared folder (on Google Drive, Dropbox, a network drive...) your team uses.
+- **Make my own tools with AI:** confirm your Workspace folder and connect your AI app (Cursor, Claude, Codex).
+- **Both:** all of the above.
+
+Apps installed on your machine are found automatically. **Skip for now** is always safe: nothing is changed, and your Workspace is created the first time you make a tool or drop files onto the window.
+
+After setup, a **Get started** card at the top of the window lists what is left (add a folder, install a tool, connect AI, create a tool). Items tick off on their own. Close it with the **x**. To run setup again, use **Settings → Re-run setup**. Your sources and Workspace are kept.
+
 ## Make a tool: two ways in
 
 Both end in the same place: a tool folder in your Workspace, installed into your app as a live-linked draft. Use whichever fits how you work. You can mix them.

@@ -109,6 +109,28 @@ describe('githubToken storage', () => {
   })
 })
 
+describe('first-run fields', () => {
+  it('defaults to no intent and an undismissed checklist when settings.json does not exist', () => {
+    const s = loadSettings()
+    expect(s.onboardingComplete).toBe(false)
+    expect(s.intent).toBeUndefined()
+    expect(s.checklistDismissed).toBeUndefined()
+  })
+
+  it('loads an old settings file that lacks the new fields', () => {
+    writeFileSync(file(), JSON.stringify({ sources: [], hostOverrides: {}, onboardingComplete: true }))
+    const s = loadSettings()
+    expect(s.onboardingComplete).toBe(true)
+    expect(s.intent).toBeUndefined()
+    expect(s.checklistDismissed).toBeUndefined()
+  })
+
+  it('round-trips intent and checklistDismissed', () => {
+    saveSettings({ ...settings(), intent: 'author', checklistDismissed: true })
+    expect(loadSettings()).toMatchObject({ intent: 'author', checklistDismissed: true })
+  })
+})
+
 describe('redactSettings', () => {
   it('never exposes the raw token or ciphertext', () => {
     saveSettings(settings(gh({ githubToken: 'ghp_secret' }), gh({ id: 'other' })))
