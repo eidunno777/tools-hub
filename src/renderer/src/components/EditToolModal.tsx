@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { X, Sparkles, Loader2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { buildEditPrompt } from '../../../shared/ai-spec'
-import type { EditContextResponse, McpClientStatus } from '../../../shared/authoring-types'
+import type { EditContextResponse, EditChangesResponse, McpClientStatus } from '../../../shared/authoring-types'
 
 type EditContext = Extract<EditContextResponse, { ok: true }>
+type Changes = Extract<EditChangesResponse, { ok: true }>
 
 interface Props {
   toolId: string
   toolName: string
   /** Live-linked into the host, so edits show up without reinstalling. */
   linked: boolean
-  /** A shared folder exists, so Publish is meaningful. */
+  /** A team library exists, so Publish is meaningful. */
   canPublish: boolean
   onReinstall: () => void
   onClose: () => void
@@ -25,6 +26,12 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [reinstalled, setReinstalled] = useState(false)
+  // Undo point saved when the prompt was copied (or files were dropped); the change list is measured against it.
+  const [snapshotId, setSnapshotId] = useState<string | null>(null)
+  const [changes, setChanges] = useState<Changes | null>(null)
+  const [dropped, setDropped] = useState(false)
+  const [undone, setUndone] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
   // Only a click that also started on the backdrop closes the sheet (see NewToolModal).
   const pressStartedOnBackdrop = useRef(false)
 
@@ -38,6 +45,19 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+
+  // The AI edits files directly, so look for changes while the sheet is open.
+  useEffect(() => {
+    if (!snapshotId || undone) return
+    let alive = true
+    const check = () => window.api.getEditChanges(toolId, snapshotId).then((r) => alive && r.ok && setChanges(r))
+    void check()
+    const t = setInterval(check, 2500)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [toolId, snapshotId, undone])
 
   const connected = clients.filter((c) => c.connected)
   const isLinked = linked || !!ctx?.liveLinked
@@ -56,6 +76,13 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
         tool = res
         setCtx(res)
       }
+      const begun = await window.api.beginEdit(tool.toolId)
+      if (!begun.ok) {
+        toast.error(begun.error)
+        return
+      }
+      setSnapshotId(begun.snapshotId)
+      setUndone(false)
       await navigator.clipboard.writeText(
         buildEditPrompt({
           toolName: tool.name,
@@ -77,6 +104,64 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
     }
   }
 
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+
+  // Files or a zip dropped here update this tool, no manifest needed. The window-level import drop zone is bypassed.
+  const onDrop = async (e: React.DragEvent) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOver(false)
+    const paths = Array.from(e.dataTransfer.files).map((f) => window.api.getPathForFile(f)).filter(Boolean)
+    if (!ctx || paths.length === 0 || busy) return
+    setBusy(true)
+    try {
+      let id = ctx.toolId
+      if (ctx.needsCopy) {
+        const copy = await window.api.makeEditableCopy(toolId)
+        if (!copy.ok) return void toast.error(copy.error)
+        setCtx(copy)
+        id = copy.toolId
+      }
+      // One undo point for the whole drop, taken before the first file lands (kept across later drops).
+      let snap = snapshotId
+      if (!snap) {
+        const begun = await window.api.beginEdit(id)
+        if (!begun.ok) return void toast.error(begun.error)
+        snap = begun.snapshotId
+        setSnapshotId(snap)
+      }
+      for (const path of paths) {
+        const res = await window.api.updateToolFiles({ path, toolId: id })
+        if (!res.ok) {
+          toast.error(res.error)
+          break
+        }
+      }
+      setUndone(false)
+      setDropped(true)
+      const r = await window.api.getEditChanges(id, snap)
+      if (r.ok) setChanges(r)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const undo = async () => {
+    setBusy(true)
+    try {
+      const res = await window.api.undoEdit(toolId, snapshotId ?? undefined)
+      if (!res.ok) return void toast.error(res.error)
+      setUndone(true)
+      setChanges(null)
+      toast.success('Went back to how the tool was before this edit.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeCount = changes ? changes.added.length + changes.removed.length + changes.modified.length : 0
+
   const reinstall = () => {
     setReinstalled(true)
     onReinstall()
@@ -94,9 +179,13 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
         if (e.target === e.currentTarget && pressStartedOnBackdrop.current) onClose()
         pressStartedOnBackdrop.current = false
       }}
+      onDragEnter={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); setDragOver(true) } }}
+      onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation() } }}
+      onDragLeave={(e) => { if (hasFiles(e)) { e.stopPropagation(); if (e.target === e.currentTarget) setDragOver(false) } }}
+      onDrop={onDrop}
     >
       <div
-        className="relative w-full max-w-md max-h-[90vh] flex flex-col rounded-xl bg-[#111] border border-white/10 shadow-2xl overflow-hidden"
+        className={`relative w-full max-w-md max-h-[90vh] flex flex-col rounded-xl bg-[#111] border shadow-2xl overflow-hidden ${dragOver ? 'border-blue-400/60' : 'border-white/10'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-white/10">
@@ -116,11 +205,11 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
             <div className="flex items-center gap-2 text-xs text-white/40">
               <Loader2 size={12} className="animate-spin" /> Reading the tool...
             </div>
-          ) : copied ? (
+          ) : copied || dropped ? (
             <div className="space-y-3">
-              <p className="text-xs text-white/70">Prompt copied. What's next:</p>
+              <p className="text-xs text-white/70">{copied ? "Prompt copied. What's next:" : 'Files applied. What\'s next:'}</p>
               <ol className="space-y-2.5 text-xs text-white/60 list-decimal list-inside marker:text-white/30">
-                <li>Paste it into your AI app.</li>
+                {copied && <li>Paste it into your AI app.</li>}
                 <li>
                   {isLinked ? (
                     <>Try it in {ctx.hostLabel}. Changes show up live.</>
@@ -140,8 +229,33 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
                 </li>
                 {canPublish && <li>When you're happy, click <span className="text-white/80">Publish</span> on the card.</li>}
               </ol>
+              <div className="rounded-md bg-white/[0.04] border border-white/10 px-3 py-2 space-y-1.5">
+                {undone ? (
+                  <p className="text-[11px] text-white/60">Went back to how the tool was before this edit.</p>
+                ) : changeCount === 0 ? (
+                  <p className="text-[11px] text-white/40">No changes yet. Waiting for your AI to edit the files.</p>
+                ) : (
+                  <>
+                    <p className="text-[11px] text-white/70">
+                      {changeCount} {changeCount === 1 ? 'file' : 'files'} changed
+                    </p>
+                    <ul className="max-h-28 overflow-y-auto space-y-0.5 text-[11px] font-mono">
+                      {changes!.added.map((f) => <li key={`a${f}`} className="text-emerald-300/80 truncate">+ {f}</li>)}
+                      {changes!.modified.map((f) => <li key={`m${f}`} className="text-amber-200/80 truncate">~ {f}</li>)}
+                      {changes!.removed.map((f) => <li key={`r${f}`} className="text-red-300/80 truncate">- {f}</li>)}
+                    </ul>
+                    <button
+                      onClick={undo}
+                      disabled={busy}
+                      className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[11px] text-white/80 hover:bg-white/10 disabled:opacity-50"
+                    >
+                      Undo
+                    </button>
+                  </>
+                )}
+              </div>
               <p className="text-[10px] text-white/35">
-                If your AI replies with files or a zip instead of editing them, drop them onto Tools Hub. The tool updates in place.
+                If your AI replies with files or a zip instead of editing them, drop them here. The tool updates in place.
               </p>
             </div>
           ) : (
@@ -165,14 +279,14 @@ export function EditToolModal({ toolId, toolName, linked, canPublish, onReinstal
               <p className="text-[10px] text-white/35">
                 {connected.length > 0
                   ? `Paste the prompt into ${connected.map((c) => c.label).join(', ')}. It edits the tool in place.`
-                  : 'Paste the prompt into any AI app. If it gives you files or a zip, drop them onto Tools Hub and the tool updates.'}
+                  : 'Paste the prompt into any AI app. If it gives you files or a zip, drop them here and the tool updates.'}
               </p>
             </>
           )}
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-white/10">
-          {copied ? (
+          {copied || dropped ? (
             <button onClick={onClose} className="px-4 py-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs text-white">
               Done
             </button>

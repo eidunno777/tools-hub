@@ -70,10 +70,16 @@ export function sha256OfFile(path: string): Promise<string> {
   })
 }
 
-/** Throws when the file does not match. A missing expected hash is the caller's decision. */
+/** A download did not match the checksum its tool declared. Callers must stop, not try another route. */
+export class ChecksumMismatchError extends Error {
+  constructor(message = 'The downloaded file failed its checksum and was not installed.') {
+    super(message)
+    this.name = 'ChecksumMismatchError'
+  }
+}
+
+/** Throws ChecksumMismatchError when the file does not match. A missing expected hash is the caller's decision. */
 export async function verifySha256(path: string, expected: string): Promise<void> {
   const actual = await sha256OfFile(path)
-  if (actual !== expected.toLowerCase()) {
-    throw new Error('The downloaded file failed its checksum and was not installed.')
-  }
+  if (actual !== expected.toLowerCase()) throw new ChecksumMismatchError()
 }

@@ -13,12 +13,15 @@ import {
   readSync,
   closeSync,
 } from 'fs'
+import type { Dirent } from 'fs'
 import type { IncomingFile } from './tool-update'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'path'
+import { createHash } from 'crypto'
 import AdmZip from 'adm-zip'
 import type { ToolManifest } from '../../shared/types'
 import type {
   ImportAnalysis,
+  ImportMode,
   InferredManifest,
   ManifestOverrides,
   UnmanagedItem,
@@ -47,7 +50,7 @@ import { validateManifest } from './catalog-scanner'
 /**
  * Bring-your-own-tools: analyse a dropped folder / file / zip, copy it into the
  * workspace (or a chosen folder) and write a manifest, or generate a manifest
- * in place for tools already sitting in a shared folder. Pure Node.
+ * in place for tools already sitting in a team library. Pure Node.
  */
 
 const MAX_READ_BYTES = 64 * 1024
@@ -60,7 +63,14 @@ const HUBIGNORE = '.hubignore'
 const LOOSE_EXTS = new Set([
   '.jsx', '.jsxbin', '.ffx', '.aep', '.mogrt', '.aex', '.pyp', '.hda', '.otl',
   '.unitypackage', '.tox', '.atn', '.abr', '.pat', '.zxp',
+  // Ambiguous on their own: only kept when the inferrer recognises a host app from the contents.
+  '.py', '.js', '.txt', '.zip',
 ])
+
+/** Plain grouping folders ("Studio/AE/Tool") are looked through up to this many levels; matches the catalog scan depth. */
+const MAX_GROUP_DEPTH = 3
+/** A folder with more loose scripts than this is not offered for splitting. */
+const MAX_SPLIT = 200
 
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '_archive', '_ai-context', 'hosts'])
 
@@ -122,6 +132,32 @@ function collectFiles(dir: string, matcher: IgnoreMatcher = loadToolIgnore(dir))
   }
   walk(dir, '', 0)
   return out.sort()
+}
+
+/**
+ * Cheap identity of what is at `path` (file list, sizes and modified times), taken at review time and
+ * checked again when the reviewed list is executed, so files that changed in between are not imported blind.
+ */
+export function fingerprintPath(path: string): string {
+  const h = createHash('sha1')
+  const add = (label: string, abs: string): void => {
+    try {
+      const st = statSync(abs)
+      h.update(`${label}\0${st.size}\0${Math.round(st.mtimeMs)}\n`)
+    } catch {
+      h.update(`${label}\0missing\n`)
+    }
+  }
+  try {
+    if (statSync(path).isDirectory()) {
+      for (const rel of collectFiles(path)) add(rel, join(path, ...rel.split('/')))
+    } else {
+      add(basename(path), path)
+    }
+  } catch {
+    h.update('missing')
+  }
+  return h.digest('hex')
 }
 
 // ─── Analysis ────────────────────────────────────────────────────────────────
@@ -188,7 +224,7 @@ function incomingFromPath(src: string, toolDir: string): Result<{ files: Incomin
   return { ok: true, files: [{ rel: targets[0], read: () => readFileSync(src) }] }
 }
 
-type UpdateMatch = Pick<ImportAnalysis, 'updatesToolId' | 'updatesToolName' | 'changedFiles'>
+type UpdateMatch = Pick<ImportAnalysis, 'updatesToolId' | 'updatesToolName' | 'changedFiles' | 'changedFileNames'>
 
 /** Does this drop belong to a tool already in the workspace? Folders and zips match by manifest id, loose files by file name. */
 function detectUpdate(ctx: ImportContext, src: string, kind: 'folder' | 'zip' | 'file', manifestId?: string): UpdateMatch {
@@ -209,7 +245,12 @@ function detectUpdate(ctx: ImportContext, src: string, kind: 'folder' | 'zip' | 
   if (!tool) return {}
   const incoming = incomingFromPath(src, tool.dir)
   const plan = incoming.ok ? planToolUpdate(tool.dir, incoming.files) : null
-  return { updatesToolId: tool.id, updatesToolName: tool.name, changedFiles: plan?.ok ? plan.writes.length : undefined }
+  return {
+    updatesToolId: tool.id,
+    updatesToolName: tool.name,
+    changedFiles: plan?.ok ? plan.writes.length : undefined,
+    ...(plan?.ok ? { changedFileNames: plan.writes.map((w) => w.rel) } : {}),
+  }
 }
 
 /**
@@ -237,7 +278,8 @@ export function replaceToolFiles(opts: { path: string; toolDir: string }): Resul
   return { ok: true, toolDir: opts.toolDir, manifest: res.manifest, changed: res.changed }
 }
 
-function inferFolder(dir: string, ctx: ImportContext, forceKindKey?: string): { draft: InferredManifest; fileCount: number } {
+/** `packageAll` (the default) keeps a folder of several scripts together as one tool. */
+function inferFolder(dir: string, ctx: ImportContext, forceKindKey?: string, packageAll = true): { draft: InferredManifest; fileCount: number } {
   const files = collectFiles(dir)
   const draft = inferTool({
     name: basename(dir),
@@ -246,6 +288,7 @@ function inferFolder(dir: string, ctx: ImportContext, forceKindKey?: string): { 
     author: ctx.author,
     existingIds: ctx.existingIds,
     forceKindKey,
+    packageAll,
   })
   return { draft, fileCount: files.length }
 }
@@ -328,11 +371,149 @@ function inferZip(zipPath: string, ctx: ImportContext, forceKindKey?: string): R
     author: ctx.author,
     existingIds: ctx.existingIds,
     forceKindKey,
+    packageAll: true,
   })
   return { ok: true, draft, fileCount: listing.files.length }
 }
 
-function analyzeOne(p: string, ctx: ImportContext, forceKindKey?: string): Result<{ items: ImportAnalysis[] }> {
+// ─── Folder walking ──────────────────────────────────────────────────────────
+
+interface WalkVisitor {
+  /** True to leave a file or folder out (e.g. `.hubignore`). */
+  ignore?: (abs: string, isDir: boolean) => boolean
+  /** A file lying in a folder that was walked. */
+  file?: (abs: string) => void
+  /** A folder that already has a manifest. */
+  managed?: (abs: string) => void
+  /** A folder that is not a grouping folder: a tool candidate. */
+  folder: (abs: string) => void
+}
+
+/**
+ * Entries of `dir` at `depth` (1 = the source root's children): plain grouping folders ("Studio/AE/Tool")
+ * are looked through up to MAX_GROUP_DEPTH levels. Shared by drop analysis and the Needs setup scan.
+ */
+function walkTools(dir: string, depth: number, v: WalkVisitor): void {
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const e of entries) {
+    if (e.name.startsWith('.') || e.name.startsWith('_')) continue
+    const abs = join(dir, e.name)
+    if (v.ignore?.(abs, e.isDirectory())) continue
+    if (e.isFile()) {
+      v.file?.(abs)
+      continue
+    }
+    if (!e.isDirectory() || SKIP_DIR_NAMES.has(e.name) || e.name.startsWith('dist-install')) continue
+    if (existsSync(join(abs, MANIFEST_FILE))) {
+      v.managed?.(abs)
+      continue
+    }
+    let children: Dirent[] = []
+    try {
+      children = readdirSync(abs, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    if (depth < MAX_GROUP_DEPTH && isGroupingFolder(children)) walkTools(abs, depth + 1, v)
+    else v.folder(abs)
+  }
+}
+
+const MAX_LOOSE_ZIP_BYTES = 100 * 1024 * 1024
+
+/** A loose file or zip that the inferrer recognises as a tool, or null. Big zips are not opened by scans. */
+function inferLoose(abs: string, ctx: ImportContext, forceKindKey?: string): { draft: InferredManifest; isZip: boolean; fileCount: number } | null {
+  if (extname(abs).toLowerCase() === '.zip') {
+    try {
+      if (statSync(abs).size > MAX_LOOSE_ZIP_BYTES) return null
+      if (new AdmZip(abs).getEntries().some((e) => /(^|\/)tool\.manifest\.json$/i.test(e.entryName))) return null
+    } catch {
+      return null
+    }
+    const z = inferZip(abs, ctx)
+    if (!z.ok || !z.draft.kindKey) return null
+    // A forced kind only re-describes a file the inferrer already recognised; it never makes other files tools.
+    const forced = forceKindKey ? inferZip(abs, ctx, forceKindKey) : z
+    return { draft: forced.ok ? forced.draft : z.draft, isZip: true, fileCount: z.fileCount }
+  }
+  const draft = inferFile(abs, ctx)
+  if (!draft.kindKey) return null
+  return { draft: forceKindKey ? inferFile(abs, ctx, forceKindKey) : draft, isZip: false, fileCount: 1 }
+}
+
+/** One analysis per loose tool file lying directly in `dir` (needs 2 or more to be worth splitting). */
+function splitCandidates(dir: string, ctx: ImportContext, forceKindKey?: string): ImportAnalysis[] {
+  let entries: Dirent[]
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const files = entries
+    .filter((e) => e.isFile() && !e.name.startsWith('.') && !e.name.startsWith('_') && LOOSE_EXTS.has(extname(e.name).toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  if (files.length < 2 || files.length > MAX_SPLIT) return []
+  const seen = new Set(ctx.existingIds)
+  const out: ImportAnalysis[] = []
+  for (const e of files) {
+    const abs = join(dir, e.name)
+    const l = inferLoose(abs, { ...ctx, existingIds: seen }, forceKindKey)
+    if (!l) continue
+    seen.add(l.draft.manifest.id)
+    out.push({ path: abs, name: l.draft.manifest.name, isFile: true, isZip: l.isZip, fileCount: l.fileCount, alreadyManaged: false, draft: l.draft, fingerprint: fingerprintPath(abs) })
+  }
+  return out
+}
+
+/** Split only makes sense when the loose files are of the folder's own kind (not a CEP panel that ships a .js). */
+function offersSplit(draft: InferredManifest, split: ImportAnalysis[]): boolean {
+  return split.length >= 2 && !!draft.kindKey && split.some((s) => s.draft.kindKey === draft.kindKey)
+}
+
+const folderId = (dir: string): string | undefined => {
+  const id = readRawManifest(dir)?.id
+  return typeof id === 'string' ? id : undefined
+}
+
+interface FolderItemOptions {
+  forceKindKey?: string
+  /** Describe several scripts as one package (default). */
+  packageAll: boolean
+  /** Look for a "split into tools" alternative. */
+  withSplit: boolean
+}
+
+function folderItem(dir: string, ctx: ImportContext, opts: FolderItemOptions): ImportAnalysis {
+  const alreadyManaged = existsSync(join(dir, MANIFEST_FILE))
+  const { draft, fileCount } = inferFolder(dir, ctx, opts.forceKindKey, opts.packageAll)
+  const item: ImportAnalysis = {
+    path: dir,
+    name: draft.manifest.name,
+    isFile: false,
+    isZip: false,
+    fileCount,
+    alreadyManaged,
+    draft,
+    fingerprint: fingerprintPath(dir),
+  }
+  if (alreadyManaged) {
+    Object.assign(item, detectUpdate(ctx, dir, 'folder', folderId(dir)))
+  } else if (opts.withSplit) {
+    const split = splitCandidates(dir, ctx, opts.forceKindKey)
+    if (offersSplit(draft, split)) {
+      item.split = split
+      item.mode = 'package'
+    }
+  }
+  return item
+}
+
+function analyzeOne(p: string, ctx: ImportContext, forceKindKey?: string, mode?: ImportMode): Result<{ items: ImportAnalysis[] }> {
   let st
   try {
     st = statSync(p)
@@ -349,68 +530,54 @@ function analyzeOne(p: string, ctx: ImportContext, forceKindKey?: string): Resul
       const update = detectUpdate(ctx, p, 'zip', typeof zipId === 'string' ? zipId : undefined)
       return {
         ok: true,
-        items: [{ path: p, name: z.draft.manifest.name, isFile: true, isZip: true, fileCount: z.fileCount, alreadyManaged, draft: z.draft, ...update }],
+        items: [{ path: p, name: z.draft.manifest.name, isFile: true, isZip: true, fileCount: z.fileCount, alreadyManaged, draft: z.draft, fingerprint: fingerprintPath(p), ...update }],
       }
     }
     const draft = inferFile(p, ctx, forceKindKey)
     const update = detectUpdate(ctx, p, 'file')
     return {
       ok: true,
-      items: [{ path: p, name: draft.manifest.name, isFile: true, isZip: false, fileCount: 1, alreadyManaged: false, draft, ...update }],
+      items: [{ path: p, name: draft.manifest.name, isFile: true, isZip: false, fileCount: 1, alreadyManaged: false, draft, fingerprint: fingerprintPath(p), ...update }],
     }
   }
 
   if (!st.isDirectory()) return fail('unsupported', 'Only folders, files and zips can be added.')
 
-  const folderId = (dir: string): string | undefined => {
-    const id = readRawManifest(dir)?.id
-    return typeof id === 'string' ? id : undefined
-  }
-  const alreadyManaged = existsSync(join(p, MANIFEST_FILE))
-  const { draft, fileCount } = inferFolder(p, ctx, forceKindKey)
-  const own: ImportAnalysis = {
-    path: p,
-    name: draft.manifest.name,
-    isFile: false,
-    isZip: false,
-    fileCount,
-    alreadyManaged,
-    draft,
-    ...(alreadyManaged ? detectUpdate(ctx, p, 'folder', folderId(p)) : {}),
-  }
+  const own = folderItem(p, ctx, { forceKindKey, packageAll: mode !== 'split', withSplit: true })
 
-  // A plain grouping folder (e.g. "Ae/" holding several tool folders): offer each child instead.
-  let entries: import('fs').Dirent[] = []
-  try {
-    entries = readdirSync(p, { withFileTypes: true })
-  } catch {
-    /* fall through to the single item */
-  }
-  if (!alreadyManaged && !forceKindKey && isGroupingFolder(entries)) {
-    const children: ImportAnalysis[] = []
-    const seen = new Set(ctx.existingIds)
-    for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith('.') || e.name.startsWith('_') || SKIP_DIR_NAMES.has(e.name)) continue
-      const childPath = join(p, e.name)
-      const managed = existsSync(join(childPath, MANIFEST_FILE))
-      const c = inferFolder(childPath, { ...ctx, existingIds: seen })
-      if (managed || c.draft.kindKey) {
-        seen.add(c.draft.manifest.id)
-        const update = managed ? detectUpdate(ctx, childPath, 'folder', folderId(childPath)) : {}
-        children.push({ path: childPath, name: c.draft.manifest.name, isFile: false, isZip: false, fileCount: c.fileCount, alreadyManaged: managed, draft: c.draft, ...update })
-      }
+  // A plain grouping folder (e.g. "Ae/" holding several tool folders): offer each tool inside instead.
+  if (!own.alreadyManaged && !forceKindKey) {
+    let entries: Dirent[] = []
+    try {
+      entries = readdirSync(p, { withFileTypes: true })
+    } catch {
+      /* fall through to the single item */
     }
-    if (children.length) return { ok: true, items: children }
+    if (isGroupingFolder(entries)) {
+      const children: ImportAnalysis[] = []
+      const seen = new Set(ctx.existingIds)
+      const add = (dir: string, managed: boolean): void => {
+        const item = folderItem(dir, { ...ctx, existingIds: seen }, { packageAll: mode !== 'split', withSplit: true })
+        if (managed || item.draft.kindKey) {
+          seen.add(item.draft.manifest.id)
+          children.push(item)
+        }
+      }
+      // The dropped folder sits at depth 1 of its parent, so its children are at depth 2 (tools stop at depth 3).
+      walkTools(p, 2, { managed: (dir) => add(dir, true), folder: (dir) => add(dir, false) })
+      if (children.length) return { ok: true, items: mode === 'split' ? children.flatMap((c) => c.split ?? [c]) : children }
+    }
   }
+  if (mode === 'split' && own.split) return { ok: true, items: own.split }
   return { ok: true, items: [own] }
 }
 
-export function analyzeImports(paths: string[], ctx: ImportContext, forceKindKey?: string): Result<{ items: ImportAnalysis[] }> {
+export function analyzeImports(paths: string[], ctx: ImportContext, forceKindKey?: string, mode?: ImportMode): Result<{ items: ImportAnalysis[] }> {
   const items: ImportAnalysis[] = []
   const ids = new Set(ctx.existingIds)
   const errors: string[] = []
   for (const p of paths) {
-    const r = analyzeOne(p, { ...ctx, existingIds: ids }, forceKindKey)
+    const r = analyzeOne(p, { ...ctx, existingIds: ids }, forceKindKey, mode)
     if (!r.ok) {
       errors.push(r.error)
       continue
@@ -465,18 +632,87 @@ export interface ImportOptions {
   kindKey?: string
   overrides?: ManifestOverrides
   existingIds: Set<string>
+  /** A folder of several scripts: one tool holding all of them (default) or one tool per script. */
+  mode?: ImportMode
+  /** Ids the review showed for this path. When the files now produce others, nothing is imported ('changed'). */
+  expectedIds?: string[]
 }
 
-export function importPath(ctx: AuthoringContext, opts: ImportOptions): Result<{ toolDir: string; manifest: ToolManifest }> {
+type Imported = { toolDir: string; manifest: ToolManifest }
+
+/** Add one tool. A folder that would become several tools (split mode, grouping folder) is refused as 'ambiguous'; use importPathMany. */
+export function importPath(ctx: AuthoringContext, opts: ImportOptions): Result<Imported> {
   const { path: src, targetDir } = opts
   if (!targetDir) return fail('no_workspace', 'No workspace folder is set. Choose one in Settings.')
   if (isInside(src, targetDir)) {
     return fail('already_there', 'That item is already inside your workspace. Use "Needs setup" to generate its manifest.')
   }
-  const analysis = analyzeImports([src], { author: ctx.authorName, existingIds: opts.existingIds }, opts.kindKey)
+  const analysis = analyzeImports([src], { author: ctx.authorName, existingIds: opts.existingIds }, opts.kindKey, opts.mode)
   if (!analysis.ok) return analysis
-  if (analysis.items.length !== 1) return fail('ambiguous', 'That folder holds several tools. Add them one at a time.')
-  const item = analysis.items[0]
+  if (analysis.items.length !== 1) return fail('ambiguous', 'That folder holds several tools. Add them one at a time, or split it.')
+  return importAnalysed(ctx, opts, analysis.items[0])
+}
+
+/**
+ * Add a folder as one package (`mode: 'package'`, the default) or as one tool per script (`'split'`);
+ * a grouping folder always adds each tool inside. Ids stay unique across the batch.
+ */
+export function importPathMany(ctx: AuthoringContext, opts: ImportOptions): Result<{ tools: Imported[]; failures: ItemFailure[] }> {
+  const { path: src, targetDir } = opts
+  if (!targetDir) return fail('no_workspace', 'No workspace folder is set. Choose one in Settings.')
+  if (isInside(src, targetDir)) {
+    return fail('already_there', 'That item is already inside your workspace. Use "Needs setup" to generate its manifest.')
+  }
+  const ids = new Set(opts.existingIds)
+  const analysis = analyzeImports([src], { author: ctx.authorName, existingIds: ids }, opts.kindKey, opts.mode)
+  if (!analysis.ok) return analysis
+  const changed = checkExpectedIds(analysis.items, opts.expectedIds)
+  if (changed) return changed
+  const tools: Imported[] = []
+  const failures: ItemFailure[] = []
+  for (const item of analysis.items) {
+    const single = analysis.items.length === 1
+    const res = importAnalysed(ctx, { ...opts, existingIds: ids, overrides: single ? opts.overrides : undefined }, item)
+    if (res.ok) {
+      ids.add(res.manifest.id)
+      tools.push(res)
+    } else {
+      failures.push({ path: item.path, code: res.code, error: res.error })
+    }
+  }
+  return settle(tools, failures)
+}
+
+/** One item of a multi-item import that did not make it. */
+export interface ItemFailure {
+  path: string
+  code: string
+  error: string
+}
+
+/** Some items made it: say so and list the rest. None did: fail with the first reason and every failed path in the details. */
+function settle<T>(tools: T[], failures: ItemFailure[]): Result<{ tools: T[]; failures: ItemFailure[] }> {
+  if (tools.length === 0 && failures.length > 0) {
+    return fail(failures[0].code, failures[0].error, failures.length > 1 ? failures.map((f) => `${basename(f.path)}: ${f.error}`) : undefined)
+  }
+  return { ok: true, tools, failures }
+}
+
+/** The review promised these ids; if the files now produce others (an id taken, a file added), nothing is written. */
+function checkExpectedIds(items: ImportAnalysis[], expected: string[] | undefined): ReturnType<typeof fail> | null {
+  if (!expected) return null
+  const got = items.map((i) => i.draft.manifest.id).sort()
+  const want = [...expected].sort()
+  if (got.length === want.length && got.every((id, i) => id === want[i])) return null
+  return fail('changed', `This no longer matches what you reviewed (expected ${want.join(', ') || 'nothing'}, found ${got.join(', ') || 'nothing'}). Review it again.`)
+}
+
+function importAnalysed(ctx: AuthoringContext, opts: ImportOptions, item: ImportAnalysis): Result<Imported> {
+  const { targetDir } = opts
+  const src = item.path
+  if (isInside(src, targetDir)) {
+    return fail('already_there', 'That item is already inside your workspace. Use "Needs setup" to generate its manifest.')
+  }
 
   try {
     mkdirSync(targetDir, { recursive: true })
@@ -544,10 +780,19 @@ export interface GenerateOptions {
   kindKey?: string
   overrides?: ManifestOverrides
   existingIds: Set<string>
+  /** A folder of several scripts: keep them together as one package (default), so nothing moves. */
+  packageAll?: boolean
+  /** The source folder `path` belongs to. A manifest is never written at that root itself: the catalog would read it as the whole source. */
+  sourceRoot?: string
 }
 
-/** Write a manifest next to an existing folder; a loose file is moved into its own folder first. */
-export function generateInPlace(ctx: AuthoringContext, opts: GenerateOptions): Result<{ toolDir: string; manifest: ToolManifest }> {
+type Generated = { toolDir: string; manifest: ToolManifest }
+
+/**
+ * Write a manifest next to an existing folder. A loose file (or zip) is moved into its own folder first
+ * (a zip is extracted and then set aside in `_archive`).
+ */
+export function generateInPlace(ctx: AuthoringContext, opts: GenerateOptions): Result<Generated> {
   const src = opts.path
   let st
   try {
@@ -559,7 +804,10 @@ export function generateInPlace(ctx: AuthoringContext, opts: GenerateOptions): R
 
   if (st.isDirectory()) {
     if (existsSync(join(src, MANIFEST_FILE))) return fail('has_manifest', 'This folder already has a manifest.')
-    const { draft } = inferFolder(src, ictx, opts.kindKey)
+    if (opts.sourceRoot && resolve(src) === resolve(opts.sourceRoot)) {
+      return fail('is_source_root', 'This is the team library itself, so it cannot become one tool. Put the scripts in their own folders, or split them into separate tools.')
+    }
+    const { draft } = inferFolder(src, ictx, opts.kindKey, opts.packageAll !== false)
     const built = applyOverrides(draft, opts.overrides, opts.existingIds)
     if (!built.ok) return built
     try {
@@ -570,18 +818,100 @@ export function generateInPlace(ctx: AuthoringContext, opts: GenerateOptions): R
     return { ok: true, toolDir: src, manifest: built.manifest as unknown as ToolManifest }
   }
 
+  if (extname(src).toLowerCase() === '.zip') return generateFromZip(src, opts, ictx)
+
   const draft = inferFile(src, ictx, opts.kindKey)
   const built = applyOverrides(draft, opts.overrides, opts.existingIds)
   if (!built.ok) return built
   const folder = uniqueDir(dirname(src), sanitizeFolderName(String(built.manifest.name)) || basename(src, extname(src)))
+  const moved = join(folder, basename(src))
   try {
     mkdirSync(folder, { recursive: true })
-    renameSync(src, join(folder, basename(src)))
+    renameSync(src, moved)
     writeRawManifest(folder, built.manifest)
   } catch (err) {
-    return fail('write_failed', `Could not set up the tool: ${(err as Error).message}`)
+    // Put the file back where it was: a failed setup must not leave the artist's script inside a half-made folder.
+    if (existsSync(moved) && !existsSync(src)) {
+      try {
+        renameSync(moved, src)
+      } catch {
+        return fail('write_failed', `Could not set up the tool, and could not move ${basename(src)} back from ${folder}: ${(err as Error).message}`)
+      }
+    }
+    rmSync(folder, { recursive: true, force: true })
+    return fail('write_failed', `Could not set up the tool (${basename(src)} was left where it was): ${(err as Error).message}`)
   }
   return { ok: true, toolDir: folder, manifest: built.manifest as unknown as ToolManifest }
+}
+
+function generateFromZip(src: string, opts: GenerateOptions, ictx: ImportContext): Result<Generated> {
+  const z = inferZip(src, ictx, opts.kindKey)
+  if (!z.ok) return z
+  const built = applyOverrides(z.draft, opts.overrides, opts.existingIds)
+  if (!built.ok) return built
+  const folder = uniqueDir(dirname(src), sanitizeFolderName(String(built.manifest.name)) || basename(src, extname(src)))
+  try {
+    mkdirSync(folder, { recursive: true })
+    extractZip(src, folder)
+    writeRawManifest(folder, built.manifest)
+  } catch (err) {
+    rmSync(folder, { recursive: true, force: true })
+    return fail('write_failed', `Could not unpack the zip: ${(err as Error).message}`)
+  }
+  try {
+    const archive = join(dirname(src), '_archive')
+    mkdirSync(archive, { recursive: true })
+    renameSync(src, join(archive, basename(src)))
+  } catch {
+    /* the zip stays where it was; harmless */
+  }
+  return { ok: true, toolDir: folder, manifest: built.manifest as unknown as ToolManifest }
+}
+
+export interface SplitOptions {
+  /** The folder holding the loose scripts. */
+  path: string
+  kindKey?: string
+  existingIds: Set<string>
+  /** Ids the review showed. When the folder now splits into others, nothing is moved ('changed'). */
+  expectedIds?: string[]
+}
+
+/** Give every loose script of a folder its own folder and manifest (the files move into those folders). */
+export function splitInPlace(ctx: AuthoringContext, opts: SplitOptions): Result<{ tools: Generated[]; failures: ItemFailure[] }> {
+  const ids = new Set(opts.existingIds)
+  const files = splitCandidates(opts.path, { author: ctx.authorName, existingIds: ids }, opts.kindKey)
+  if (files.length < 2) return fail('nothing_to_split', 'That folder does not hold several scripts to split.')
+  const changed = checkExpectedIds(files, opts.expectedIds)
+  if (changed) return changed
+  const tools: Generated[] = []
+  const failures: ItemFailure[] = []
+  for (const f of files) {
+    const res = generateInPlace(ctx, { path: f.path, kindKey: opts.kindKey, existingIds: ids })
+    if (res.ok) {
+      ids.add(res.manifest.id)
+      tools.push(res)
+    } else {
+      failures.push({ path: f.path, code: res.code, error: res.error })
+    }
+  }
+  return settle(tools, failures)
+}
+
+/**
+ * Paths that moving would touch when a manifest is generated in place: a loose file or zip moves into its
+ * own folder, and so does every script of a folder that is split. A folder kept as one package moves nothing.
+ */
+export function inPlaceMoves(path: string, ctx: { author: string; existingIds: Set<string> }, mode?: ImportMode): string[] {
+  let st
+  try {
+    st = statSync(path)
+  } catch {
+    return []
+  }
+  if (st.isFile()) return [path]
+  if (mode === 'split') return splitCandidates(path, ctx).map((c) => c.path)
+  return []
 }
 
 // ─── Unmanaged scan ──────────────────────────────────────────────────────────
@@ -594,7 +924,7 @@ export interface UnmanagedScanOptions {
 }
 
 /** A plain container: no files of its own (bar READMEs etc.), only sub-folders. */
-function isGroupingFolder(entries: import('fs').Dirent[]): boolean {
+function isGroupingFolder(entries: Dirent[]): boolean {
   const topFiles = entries.filter((c) => c.isFile() && !isNoise(c.name))
   const childDirs = entries.filter((c) => c.isDirectory() && !c.name.startsWith('.') && !c.name.startsWith('_'))
   return topFiles.length === 0 && childDirs.length > 0
@@ -617,9 +947,9 @@ function isNoise(name: string): boolean {
 }
 
 /**
- * Folders and loose files in a source root that look like tools but have no
- * manifest. Depth matches the catalog scan: tools sit at depth 1, or depth 2
- * inside a plain grouping folder.
+ * Folders and loose files in a source root that look like tools but have no manifest. Tools sit at
+ * depth 1, or deeper inside plain grouping folders (up to depth 3, as in the catalog scan).
+ * Folders holding several scripts come back as one package; `looseCount` says they could be split.
  */
 export function scanForUnmanaged(root: string, opts: UnmanagedScanOptions): UnmanagedItem[] {
   const out: UnmanagedItem[] = []
@@ -628,48 +958,31 @@ export function scanForUnmanaged(root: string, opts: UnmanagedScanOptions): Unma
   const ids = new Set(opts.existingIds)
   const ictx = { author: opts.author, existingIds: ids }
 
-  const add = (path: string, isFile: boolean, draft: InferredManifest, name: string): void => {
-    ids.add(draft.manifest.id)
-    out.push({ path, name, isFile, sourceId: opts.sourceId, sourceLabel: opts.sourceLabel, draft })
-  }
-
-  const visit = (dir: string, depth: number): void => {
-    let entries: import('fs').Dirent[]
-    try {
-      entries = readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const e of entries) {
-      const abs = join(dir, e.name)
-      const rel = relative(root, abs).split(sep).join('/')
-      if (e.name.startsWith('.') || e.name.startsWith('_')) continue
-      if (hubIgnore.ignores(rel, e.isDirectory())) continue
-
-      if (e.isFile()) {
-        if (depth !== 1 || !LOOSE_EXTS.has(extname(e.name).toLowerCase())) continue
-        const draft = inferFile(abs, ictx)
-        if (draft.kindKey) add(abs, true, draft, draft.manifest.name)
-        continue
-      }
-      if (!e.isDirectory() || SKIP_DIR_NAMES.has(e.name) || e.name.startsWith('dist-install')) continue
-      if (existsSync(join(abs, MANIFEST_FILE))) continue
-
-      let children: import('fs').Dirent[] = []
-      try {
-        children = readdirSync(abs, { withFileTypes: true })
-      } catch {
-        continue
-      }
-      if (depth < 2 && isGroupingFolder(children)) {
-        visit(abs, depth + 1) // grouping folder
-        continue
-      }
+  const base = { sourceId: opts.sourceId, sourceLabel: opts.sourceLabel }
+  walkTools(root, 1, {
+    ignore: (abs, isDir) => hubIgnore.ignores(relative(root, abs).split(sep).join('/'), isDir),
+    file: (abs) => {
+      if (!LOOSE_EXTS.has(extname(abs).toLowerCase())) return
+      const l = inferLoose(abs, ictx)
+      if (!l) return
+      ids.add(l.draft.manifest.id)
+      out.push({ path: abs, name: l.draft.manifest.name, isFile: true, isZip: l.isZip || undefined, draft: l.draft, ...base })
+    },
+    folder: (abs) => {
       const { draft } = inferFolder(abs, ictx)
-      if (draft.kindKey) add(abs, false, draft, draft.manifest.name)
-    }
-  }
-  visit(root, 1)
+      if (!draft.kindKey) return
+      const split = splitCandidates(abs, ictx)
+      ids.add(draft.manifest.id)
+      out.push({
+        path: abs,
+        name: draft.manifest.name,
+        isFile: false,
+        draft,
+        looseCount: offersSplit(draft, split) ? split.length : undefined,
+        ...base,
+      })
+    },
+  })
   return out
 }
 

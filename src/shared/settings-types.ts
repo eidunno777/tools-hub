@@ -49,6 +49,16 @@ export interface ToolSource {
    * only the user's own workspace is 'trusted' automatically.
    */
   trust: 'trusted' | 'untrusted'
+  /**
+   * How the source got here. 'import' = registered by "Keep where they are" on this machine. Such a folder
+   * is not a place to share to unless the user picks it as the Publish destination.
+   */
+  origin?: 'user' | 'import'
+}
+
+/** A folder Publish may copy into: an enabled folder source, not one an import registered (unless chosen explicitly). */
+export function isShareTarget(s: ToolSource, chosenId?: string): boolean {
+  return s.type === 'folder' && s.enabled && !!s.path && (s.origin !== 'import' || s.id === chosenId)
 }
 
 export interface HubSettings {
@@ -64,7 +74,7 @@ export interface HubSettings {
   onboardingComplete: boolean
   /** Absolute path of the user's private workspace (mirrors a 'workspace' source). */
   workspacePath?: string
-  /** Source id of the shared folder Publish copies into. */
+  /** Source id of the team library Publish copies into. */
   defaultPublishTarget?: string
   /** Author name written into new/published manifests. */
   authorName?: string
@@ -72,6 +82,8 @@ export interface HubSettings {
   intent?: UserIntent
   /** True once the user closed the Get Started checklist. */
   checklistDismissed?: boolean
+  /** True once the user has brought existing tools into the hub (ticks "Bring your tools" in Get Started). */
+  importedOnce?: boolean
 }
 
-export type UserIntent = 'install' | 'author' | 'both'
+export type UserIntent = 'install' | 'author' | 'both' | 'import'

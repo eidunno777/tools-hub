@@ -28,6 +28,8 @@ describe('new host adapters', () => {
     ['touchdesigner', 'palette'],
     ['touchdesigner', 'plugins'],
     ['cavalry', 'scripts'],
+    ['nuke', 'gizmos'],
+    ['nuke', 'python'],
     ['premiere', 'cep'],
     ['premiere', 'uxp'],
     ['premiere', 'plugins'],
@@ -55,7 +57,7 @@ describe('new host adapters', () => {
 })
 
 describe('built-in hosts are data', () => {
-  it.each(['aftereffects', 'cinema4d', 'houdini', 'photoshop', 'illustrator', 'blender', 'premiere', 'zbrush', 'unreal', 'unity', 'cavalry', 'touchdesigner'])(
+  it.each(['aftereffects', 'cinema4d', 'houdini', 'photoshop', 'illustrator', 'blender', 'premiere', 'zbrush', 'unreal', 'unity', 'cavalry', 'touchdesigner', 'nuke'])(
     '%s exposes a host definition with path templates',
     (id) => {
       const def = getAdapter(id)!.def
@@ -104,6 +106,11 @@ describe('user-level default folders', () => {
   it('illustrator scripts stay in the app Presets folder (no per-user scripts folder exists)', () => {
     const app = fake('Adobe Illustrator 2025')
     expect(resolveHostToolDir('illustrator', 'scripts', app)!.startsWith(app)).toBe(true)
+  })
+
+  it('nuke tools install into the per-user .nuke folder', () => {
+    expect(resolveHostToolDir('nuke', 'gizmos')).toMatch(/[\\\\/]\.nuke$/)
+    expect(resolveHostToolDir('nuke', 'python')).toMatch(/[\\\\/]\.nuke$/)
   })
 
   it('cavalry scripts are per-user', () => {

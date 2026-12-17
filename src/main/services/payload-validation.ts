@@ -398,7 +398,7 @@ function checkInstaller(files: string[], toolDir: string, manifest: Record<strin
         const caseOnly = files.find((f) => f.toLowerCase() === rel.toLowerCase())
         issues.push(
           caseOnly
-            ? { severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${rel}" differs in case from "${caseOnly}"; macOS and the shared folder treat them as different files.` }
+            ? { severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${rel}" differs in case from "${caseOnly}"; macOS and the team library treat them as different files.` }
             : { severity: 'error', file: 'tool.manifest.json', message: `${where}.path "${rel}" is not in the tool folder.` }
         )
         continue

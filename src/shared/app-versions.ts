@@ -36,6 +36,7 @@ export const HOST_DISPLAY_NAMES: Record<string, string> = {
   premiere: 'Premiere Pro',
   zbrush: 'ZBrush',
   touchdesigner: 'TouchDesigner',
+  nuke: 'Nuke',
 }
 
 export function appDisplayName(tool: HostRef | string | undefined): string {

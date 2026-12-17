@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Toaster, toast } from 'sonner'
 import { Upload } from 'lucide-react'
 import { ImportConfirmModal, type ConfirmItem } from './components/ImportConfirmModal'
+import { ImportReviewModal } from './components/ImportReviewModal'
+import type { ImportAnalysis } from '../../shared/authoring-types'
 import { NeedsSetupSection } from './components/NeedsSetupSection'
 import { useUnmanaged } from './hooks/useUnmanaged'
 import { AppHeader } from './components/AppHeader'
@@ -14,14 +16,14 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { OnboardingModal } from './components/OnboardingModal'
 import { NewToolModal } from './components/NewToolModal'
 import { EditToolModal } from './components/EditToolModal'
-import { useTools, hasUpdate } from './hooks/useTools'
+import { useTools } from './hooks/useTools'
 import { useHosts } from './hooks/useHosts'
 import { initHostSetup } from './hooks/useHostSetup'
 import { ensureWorkspace } from './lib/workspace'
 import { GetStartedCard } from './components/GetStartedCard'
 import { useOnboardingProgress } from './hooks/useOnboardingProgress'
 import { AuthoringContext } from './hooks/authoring-context'
-import type { HubSettings } from '../../shared/settings-types'
+import { isShareTarget, type HubSettings } from '../../shared/settings-types'
 
 export default function App() {
   const {
@@ -39,16 +41,17 @@ export default function App() {
   useHosts() // loads custom host kinds into the renderer's kind table
   useEffect(() => initHostSetup(), [])
   const [search, setSearch] = useState('')
-  const [updatesOnly, setUpdatesOnly] = useState(false)
-  const filtering = search.trim() !== '' || updatesOnly
+  /** Ids of tools just added by an import: the library shows only these until the artist clears it. */
+  const [viewIds, setViewIds] = useState<string[] | null>(null)
+  const filtering = search.trim() !== '' || viewIds !== null
   const toolStates = useMemo(() => {
     const q = search.trim().toLowerCase()
     return allToolStates.filter((ts) => {
-      if (updatesOnly && !hasUpdate(ts)) return false
+      if (viewIds && !viewIds.includes(ts.tool.id)) return false
       if (!q) return true
       return ts.tool.name.toLowerCase().includes(q) || (ts.tool.description ?? '').toLowerCase().includes(q)
     })
-  }, [allToolStates, search, updatesOnly])
+  }, [allToolStates, search, viewIds])
   const [appVersion, setAppVersion] = useState<string>('')
   const [showSettings, setShowSettings] = useState(false)
   const [showNewTool, setShowNewTool] = useState(false)
@@ -59,7 +62,8 @@ export default function App() {
   const [settingsFocus, setSettingsFocus] = useState<'shared' | 'ai' | undefined>()
   const progress = useOnboardingProgress(settings, allToolStates, showSettings)
   const { items: unmanaged, reload: reloadUnmanaged } = useUnmanaged()
-  const [confirm, setConfirm] = useState<{ items: ConfirmItem[]; mode: 'import' | 'in-place' } | null>(null)
+  const [confirm, setConfirm] = useState<{ item: ConfirmItem; mode: 'import' | 'in-place' } | null>(null)
+  const [review, setReview] = useState<ImportAnalysis[] | null>(null)
   const [dragging, setDragging] = useState(false)
   const needsSetupRef = useRef<HTMLDivElement>(null)
 
@@ -88,7 +92,9 @@ export default function App() {
         toast.error(res.error)
         return
       }
-      setConfirm({ items: res.items, mode: 'import' })
+      // A single plain item keeps the quick form; several items, or a folder of scripts, get the review list.
+      if (res.items.length === 1 && !res.items[0].split) setConfirm({ item: res.items[0], mode: 'import' })
+      else setReview(res.items)
     },
     [refresh]
   )
@@ -155,10 +161,11 @@ export default function App() {
     }).catch(() => setSettingsLoading(false))
   }, [])
 
-  const handleOnboardingComplete = (saved: HubSettings) => {
+  const handleOnboardingComplete = (saved: HubSettings, importPaths?: string[]) => {
     setSettings(saved)
     // Trigger a refresh so the catalog picks up newly-added sources
     refresh()
+    if (importPaths && importPaths.length > 0) void addPaths(importPaths)
   }
 
   const handleSourcesChanged = () => {
@@ -193,7 +200,7 @@ export default function App() {
 
   const categories = sortCategories(catalog?.categories || [])
 
-  const canPublish = !!settings?.sources.some((s) => s.type === 'folder' && s.enabled)
+  const canPublish = !!settings?.sources.some((s) => isShareTarget(s, settings.defaultPublishTarget))
 
   const selectedInfo = selectedCategory ? categories.find((c) => c.id === selectedCategory) : undefined
   const selectedTools = selectedInfo
@@ -224,12 +231,29 @@ export default function App() {
 
       {confirm && (
         <ImportConfirmModal
-          items={confirm.items}
+          key={confirm.item.path}
+          item={confirm.item}
           mode={confirm.mode}
           onClose={() => {
             // The main process rescans after each write, which refreshes the catalog.
             setConfirm(null)
             reloadUnmanaged()
+            window.api.getSettings().then(setSettings).catch(() => {})
+          }}
+        />
+      )}
+
+      {review && (
+        <ImportReviewModal
+          items={review}
+          onView={(ids) => {
+            setSelectedCategory(null)
+            setViewIds(ids)
+          }}
+          onClose={() => {
+            setReview(null)
+            reloadUnmanaged()
+            handleSourcesChanged()
           }}
         />
       )}
@@ -274,9 +298,6 @@ export default function App() {
           setSettingsFocus(undefined)
           setShowSettings((v) => !v)
         }}
-        updatesOnly={updatesOnly}
-        onToggleUpdatesOnly={() => setUpdatesOnly((v) => !v)}
-        updateCount={updateCount}
         settingsPanel={
           showSettings && (
             <SettingsPanel
@@ -291,6 +312,16 @@ export default function App() {
       />
       <div className="flex-1 min-w-0 flex flex-col">
       <div className="flex-1 overflow-y-auto px-4 pb-6">
+        {viewIds && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-blue-500/25 bg-blue-500/10 px-3 py-2">
+            <p className="text-xs text-blue-200">
+              Showing the {viewIds.length} tool{viewIds.length === 1 ? '' : 's'} you just added. Nothing is installed yet. Use the button on each card.
+            </p>
+            <button onClick={() => setViewIds(null)} className="shrink-0 text-xs text-blue-300 hover:text-blue-200">
+              Show all tools
+            </button>
+          </div>
+        )}
         {selectedCategory ? (
           <div className="mt-4">
             <div className="flex items-center gap-3 py-2 px-1">
@@ -339,6 +370,7 @@ export default function App() {
             onDismiss={dismissChecklist}
             actions={{
               source: () => openSettings('shared'),
+              bring: () => void pickAndAdd('folder'),
               ai: () => openSettings('ai'),
               create: () => setShowNewTool(true),
             }}
@@ -347,7 +379,7 @@ export default function App() {
         <div ref={needsSetupRef}>
           <NeedsSetupSection
             items={unmanaged}
-            onGenerate={(item) => setConfirm({ items: [item], mode: 'in-place' })}
+            onGenerate={(item) => setConfirm({ item, mode: 'in-place' })}
             onChanged={reloadUnmanaged}
           />
         </div>
@@ -368,13 +400,11 @@ export default function App() {
         })}
         {toolStates.length === 0 && filtering && allToolStates.length > 0 && (
           <div className="flex flex-col items-center justify-center py-20 text-white/30">
-            <p className="text-sm">
-              {updatesOnly && !search.trim() ? 'No updates available' : 'No tools match your filters'}
-            </p>
+            <p className="text-sm">No tools match your filters</p>
             <button
               onClick={() => {
                 setSearch('')
-                setUpdatesOnly(false)
+                setViewIds(null)
               }}
               className="mt-3 text-xs text-blue-400 hover:text-blue-300 transition-colors"
             >
@@ -390,10 +420,28 @@ export default function App() {
                 ? 'A tool is a script or plugin for one of your apps. Add the folder your team shares to see them here.'
                 : settings?.intent === 'author'
                   ? 'A tool is a script or plugin for one of your apps. Describe one and your AI builds it for you.'
-                  : 'A tool is a script or plugin for one of your apps. Add a shared folder to get your team\u2019s tools, or make your own.'}
+                  : settings?.intent === 'import'
+                    ? 'A tool is a script or plugin for one of your apps. Bring in the ones you already have.'
+                    : 'A tool is a script or plugin for one of your apps. Add a team library to get your team\u2019s tools, or make your own.'}
             </p>
-            <div className="mt-5 flex flex-col items-center gap-2">
-              {settings?.intent !== 'author' && (
+            <div
+              className={`mt-5 w-full max-w-sm rounded-xl border border-dashed px-4 py-4 ${
+                settings?.intent === 'import' ? 'border-blue-400/40 bg-blue-500/[0.05]' : 'border-white/15'
+              }`}
+            >
+              <p className="text-xs text-white/70">Already have scripts or plugins?</p>
+              <p className="mt-0.5 text-[10px] text-white/35">Drop a folder, files or a zip anywhere in this window.</p>
+              <div className="mt-3 flex items-center justify-center gap-4">
+                <button onClick={() => void pickAndAdd('folder')} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                  Add existing tools…
+                </button>
+                <button onClick={() => void pickAndAdd('files')} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                  Add files or zip…
+                </button>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col items-center gap-2">
+              {settings?.intent !== 'author' && settings?.intent !== 'import' && (
                 <button
                   onClick={() => openSettings('shared')}
                   className={
@@ -402,7 +450,7 @@ export default function App() {
                       : 'text-xs text-blue-400 hover:text-blue-300 transition-colors'
                   }
                 >
-                  {settings?.intent === 'install' ? 'Add a shared folder' : 'Add a shared folder or GitHub source →'}
+                  {settings?.intent === 'install' ? 'Add a team library' : 'Add a team library or GitHub source →'}
                 </button>
               )}
               {settings?.intent !== 'install' && (

@@ -2,14 +2,14 @@
 
 A free desktop app with **one workflow to create, install, update and share tools for all your creative apps**, across your machines and your team, built for AI authoring. It runs on macOS and Windows, with no accounts and no servers.
 
-Supports After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, and plain OS scripts. Add any other app yourself under **Settings → Host Apps**, with no code.
+Supports After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Nuke, Figma, and plain OS scripts. Add any other app yourself under **Settings → Host Apps**, with no code.
 
 - **Install & update** tools from a shared folder (Google Drive, Dropbox, OneDrive, iCloud, a NAS or any local folder) or a GitHub repo.
 - **Make tools** in a private Workspace, two ways: **New tool** (copy a prompt into any AI), or a **connected AI agent** (MCP plus the `new-hub-tool` skill) that you just ask.
 - **Edit tools** from the card: click the pencil or right-click → **Edit with AI**. Drop a chatbot's result back onto the window to **Replace** the tool.
 - **Undo and remove**: every AI edit and Replace saves a snapshot (last 5), so **Revert to Previous Version** is one click. **Delete Tool…** uninstalls a tool everywhere and moves its folder to the Trash.
 - **Publish** with one click. The hub bumps the version and copies the tool to your shared folder. Teammates see an *Update* badge, and **Update all** installs every pending update at once.
-- **Bring your own tools**: drag a folder, file or zip onto the window and the hub works out what it is. If it matches a tool you already have, it offers to update that tool.
+- **Bring your own tools**: drag folders, files or zips onto the window (or **Add existing tools…**) and the hub works out what each one is. Review them together, package a folder of scripts as one tool or split it, and either copy them into your Workspace or keep them where they are. If one matches a tool you already have, it offers to update that tool. Agents can do the same with `scan_folder` and `import_tools`.
 - **AI-friendly**: your Workspace explains itself to Cursor, Claude Code, Codex and others. **Settings → AI Agents** connects Cursor, Claude Desktop, Claude Code and Codex in one click, checks the connection, and installs the skill.
 
 ## Install
@@ -60,7 +60,7 @@ GitHub sources and newly added shared folders default to **untrusted**. Installi
 
 ## Docs
 
-- [Creating a tool](docs/CREATING-TOOLS.md)
+- [Creating a tool](docs/CREATING-TOOLS.md) · [AI agent tools (MCP)](docs/AGENT-TOOLS.md)
 - [Making tools with AI](docs/AI-TOOL-SPEC.md)
 - [Manifest reference](docs/MANIFEST.md) · [JSON Schema](schema/tool.manifest.v1.json)
 - [Sources](docs/SOURCES.md)

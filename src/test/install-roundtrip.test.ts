@@ -37,10 +37,11 @@ import { installTool } from '../main/services/tool-installer'
 import { uninstallTool } from '../main/services/tool-uninstaller'
 import { deleteToolEverywhere, type DeleteTarget } from '../main/services/tool-deleter'
 import { checkInstallStatus, checkPerVersionStatus } from '../main/services/install-detector'
-import { getLedgerEntries, invalidateLedgerCache, normalizeLedgerPath, removeLedgerEntry } from '../main/services/install-ledger'
+import { getLedgerEntries, invalidateLedgerCache, normalizeLedgerPath, removeLedgerEntry, upsertLedgerEntry } from '../main/services/install-ledger'
 import { clearSourceHashCache, listFilesUnder } from '../main/services/install-files'
 import { hostToolDirs, hostVersionLabel, resolveHostToolDir, setCustomAdapters, toolHostTarget } from '../main/hosts/registry'
 import { createDeclarativeAdapter } from '../main/hosts/custom-hosts'
+import { inferTool } from '../main/services/tool-inferrer'
 import { maxonPrefsDir } from '../main/hosts/c4d-paths'
 import { hostDefToKinds, validateHostDef, type HostDef } from '../shared/host-defs'
 import { buildManifestForKind, buildStarterFiles, expandTokens, TOOL_KINDS, type KindSpec, type ToolKind } from '../shared/tool-kinds'
@@ -384,6 +385,35 @@ describe('install round trip: extras', () => {
     expect(existsSync(join(dirname(panel.dir), 'rt-tool.jsx'))).toBe(false)
   })
 
+  it('installs, detects and uninstalls a multi-script package (files[] with a sub-folder) from the importer', async () => {
+    const c = setup({ name: 'ae-script', kind: aeScript })
+    write(join(c.toolDir, 'a.jsx'), 'app.beginUndoGroup("a")')
+    write(join(c.toolDir, 'lib', 'b.jsx'), 'app.beginUndoGroup("b")')
+    const inferred = inferTool({
+      name: 'RT Tool',
+      files: ['a.jsx', 'lib/b.jsx'],
+      read: () => 'app.beginUndoGroup("x")',
+      author: 'test',
+      packageAll: true,
+    })
+    const tool = { ...inferred.manifest, _sourceType: 'folder', _toolDir: c.toolDir } as ToolManifest
+    expect(tool.files?.map((f) => f.destination)).toEqual(['a.jsx', 'lib/b.jsx'])
+    expect(tool.fileName).toBeUndefined()
+    const neighbour = seedNeighbour(c)
+
+    const r = await install(c, tool)
+    expect(r.success, r.error).toBe(true)
+    expect(existsSync(join(c.dir, 'a.jsx'))).toBe(true)
+    expect(existsSync(join(c.dir, 'lib', 'b.jsx'))).toBe(true)
+    expect(status(c, tool)).toBe('installed')
+
+    expect((await uninstallTool(tool, c.appPath)).success).toBe(true)
+    expect(existsSync(join(c.dir, 'a.jsx'))).toBe(false)
+    expect(existsSync(join(c.dir, 'lib', 'b.jsx'))).toBe(false)
+    expect(existsSync(neighbour)).toBe(true)
+    expect(status(c, tool)).toBe('not_installed')
+  })
+
   it('a tool installed into two host versions gets one entry each and uninstalls per version', async () => {
     const c = setup({ name: 'blender-addon', kind: TOOL_KINDS.find((k) => k.key === 'blender-addon')! })
     const other = join(root, 'pf', 'Blender Foundation', 'Blender 4.3')
@@ -406,5 +436,80 @@ describe('install round trip: extras', () => {
     expect(vi.mocked(enableCepDebugMode)).toHaveBeenCalledTimes(2)
     await uninstallTool(c.tool, c.appPath)
     expect(vi.mocked(enableCepDebugMode)).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('install safety: artist files survive', () => {
+  const cep = () => ({ name: 'premiere-cep', kind: TOOL_KINDS.find((k) => k.key === 'premiere-cep')! })
+
+  it('a copied folder install keeps a file the artist added, through two updates and an uninstall', async () => {
+    const c = setup(cep())
+    const folder = join(c.dir, c.tool.folderName || c.tool.id)
+    expect((await install(c)).success).toBe(true)
+
+    const preset = join(folder, 'presets', 'mine.ffx')
+    write(preset, 'artist preset')
+    for (const v of ['1.0.1', '1.0.2']) {
+      writeFileSync(join(c.toolDir, c.main), readFileSync(join(c.toolDir, c.main), 'utf8') + `\n// ${v}`)
+      const r = await install(c, { ...c.tool, version: v })
+      expect(r.success, r.error).toBe(true)
+      expect(existsSync(preset), `after update ${v}`).toBe(true)
+      expect(getLedgerEntries(c.tool.id)[0].files).not.toContain(preset)
+    }
+
+    expect((await uninstallTool(c.tool, c.appPath)).success).toBe(true)
+    expect(readFileSync(preset, 'utf8')).toBe('artist preset')
+    expect(existsSync(join(folder, c.main))).toBe(false)
+  })
+
+  it('an older ledger entry that claimed an artist file does not delete it on update or uninstall', async () => {
+    const c = setup(cep())
+    const folder = join(c.dir, c.tool.folderName || c.tool.id)
+    expect((await install(c)).success).toBe(true)
+    const preset = join(folder, 'presets', 'mine.ffx')
+    write(preset, 'artist preset')
+    // What a previous version of the hub wrote: everything on disk, with no `exact` flag.
+    const e = getLedgerEntries(c.tool.id)[0]
+    upsertLedgerEntry({ ...e, files: [...e.files!, preset], exact: undefined })
+
+    expect((await install(c, { ...c.tool, version: '1.0.1' })).success).toBe(true)
+    expect(existsSync(preset)).toBe(true)
+    expect(getLedgerEntries(c.tool.id)[0].exact).toBe(true)
+
+    upsertLedgerEntry({ ...getLedgerEntries(c.tool.id)[0], files: [...getLedgerEntries(c.tool.id)[0].files!, preset], exact: undefined })
+    expect((await uninstallTool({ ...c.tool, _sourceType: 'folder', _toolDir: c.toolDir } as ToolManifest, c.appPath)).success).toBe(true)
+    expect(existsSync(preset)).toBe(true)
+  })
+
+  it('a live-link install moves an unmanaged host copy aside instead of deleting it', async () => {
+    const c = setup({ name: 'ae-script', kind: aeScript }, 'workspace')
+    mkdirSync(c.dir, { recursive: true })
+    write(c.detectionPath, '// the artist\'s own version')
+
+    const r = await install(c)
+    expect(r.success, r.error).toBe(true)
+    expect(r.note).toMatch(/moved to/)
+    const kept = join(userData, 'replaced-copies')
+    const saved = readdirSync(kept)
+    expect(saved).toHaveLength(1)
+    expect(readFileSync(join(kept, saved[0]), 'utf8')).toBe('// the artist\'s own version')
+    expect(existsSync(c.detectionPath)).toBe(true)
+  })
+
+  it('a live-link install moves a folder with the artist\'s extra files aside, but not a clean hub copy', async () => {
+    const c = setup(cep(), 'workspace')
+    const folder = join(c.dir, c.tool.folderName || c.tool.id)
+    write(join(folder, 'artist-notes.txt'), 'mine')
+
+    const r = await install(c)
+    expect(r.success, r.error).toBe(true)
+    const kept = join(userData, 'replaced-copies')
+    const saved = readdirSync(kept)
+    expect(saved).toHaveLength(1)
+    expect(readFileSync(join(kept, saved[0], 'artist-notes.txt'), 'utf8')).toBe('mine')
+
+    // Reinstalling over the hub's own link needs nothing moved.
+    expect((await install(c)).success).toBe(true)
+    expect(readdirSync(kept)).toHaveLength(1)
   })
 })

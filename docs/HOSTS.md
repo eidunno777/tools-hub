@@ -1,11 +1,16 @@
-# Host Adapters
+# Supported Apps
 
-A **host adapter** (`src/main/hosts/<id>.ts`) tells the hub how to detect installed versions of a host app and which folder a logical **target** maps to. Tools reach an adapter two ways:
+Tools Hub finds your installed creative apps and works out where each kind of tool belongs. You never need to hunt for these folders.
 
-- Legacy `toolType`s (`jsx_script`, `c4d_plugin`, `houdini_package`, …) use the built-in AE / C4D / Houdini logic.
-- `toolType: "host_tool"` with `host` + `target` in the manifest goes through the adapter generically. No code changes needed to ship a tool for any host below.
+**Supported:** After Effects, Photoshop, Illustrator, Premiere Pro, Cinema 4D, Houdini, Blender, Unreal, Unity, Cavalry, ZBrush, TouchDesigner, Nuke and Figma. Any other app with a tools folder can be [added in a few clicks](#adding-your-own-host-app-no-code).
+
+If an app isn't found, set its folder under **Settings → Host Apps**.
+
+The rest of this page is reference for developers.
 
 ## Built-in adapters and targets
+
+A **host adapter** (`src/main/hosts/<id>.ts`) detects an app's installed versions and maps each **target** to a folder. Legacy `toolType`s (`jsx_script`, `c4d_plugin`, `houdini_package`) use built-in AE, C4D and Houdini logic. `toolType: "host_tool"` with `host` and `target` goes through the adapter, with no code changes needed.
 
 ◆ = lives inside a specific host version (user picks the version; `requiresAppVersion: true`). Others are user-level (`requiresAppVersion: false`).
 
@@ -20,10 +25,11 @@ A **host adapter** (`src/main/hosts/<id>.ts`) tells the hub how to detect instal
 | `premiere` | `Adobe\Adobe Premiere Pro *` | `plugins` → shared `Adobe/Common/Plug-ins/7.0/MediaCore` (needs admin); `cep`; `uxp` |
 | `zbrush` | `ZBrush*` (incl. `Maxon`, `Pixologic` folders) | `plugins`◆ → `ZStartup/ZPlugs64`; `scripts`◆ → `ZScripts` |
 | `touchdesigner` | `Derivative\TouchDesigner*` | `palette`, `plugins` → `~/Documents/Derivative/…` |
+| `nuke` | `Nuke<ver>` (e.g. `Nuke15.1v3`) | `gizmos`, `python` → `~/.nuke` (`%USERPROFILE%\.nuke` on Windows) |
 
 Legacy-only: `aftereffects`, `cinema4d`, `houdini` (via their `toolType`s), `figma`, `os`.
 
-Cavalry and TouchDesigner user-folder paths and the Premiere/ZBrush locations follow each app's documented layout but should be verified on your machine.
+Cavalry, TouchDesigner and Nuke user-folder paths and the Premiere/ZBrush locations follow each app's documented layout but should be verified on your machine.
 
 ## Adding your own host app (no code)
 

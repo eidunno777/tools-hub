@@ -22,6 +22,7 @@ const HOST_LABELS: Record<string, string> = {
   premiere: 'Premiere Pro',
   zbrush: 'ZBrush',
   touchdesigner: 'TouchDesigner',
+  nuke: 'Nuke',
 }
 
 // Sub-heading inside an accordion: smaller and dimmer than the accordion title so the hierarchy reads top-down.
@@ -266,9 +267,10 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
             onToggle={() => toggleSection('tools')}
           >
             <div>
-              <h4 className={SUB_LABEL}>My workspace</h4>
+              <h4 className={SUB_LABEL}>My tools</h4>
               <p className="text-[10px] leading-relaxed text-white/30 mt-1.5 mb-3">
                 Your tools live here, live-linked into your apps. Put it in a cloud-synced folder to use it on multiple computers.
+                Tools you bring in are copied here unless you choose to keep them where they are.
               </p>
 
             <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] p-3 space-y-2">
@@ -321,6 +323,27 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
               />
             </div>
 
+            {sharedSources.length > 0 && (
+            <div className="mt-3 space-y-1">
+              <label className="text-[10px] text-white/30">Publish to</label>
+              <p className="text-[10px] text-white/20">Which team library Publish sends your tools to.</p>
+              <select
+                value={settings?.defaultPublishTarget ?? ''}
+                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
+                className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
+              >
+                <option value="">First team library</option>
+                {settings?.sources
+                  .filter((s) => s.type === 'folder')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label || s.path}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            )}
+
             </div>
 
             <div className="mt-5 pt-4 border-t border-white/[0.06]">
@@ -329,7 +352,7 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
                 aria-expanded={sharedOpen}
                 className="w-full flex items-center gap-2 text-left group"
               >
-                <h4 className={`flex-1 ${SUB_LABEL} group-hover:text-white/60 transition-colors`}>Shared folders</h4>
+                <h4 className={`flex-1 ${SUB_LABEL} group-hover:text-white/60 transition-colors`}>Team library</h4>
                 <span className="text-[9px] text-white/30">{sharedSources.length > 0 ? sharedSources.length : 'Optional'}</span>
                 <ChevronDown size={11} className={`text-white/30 transition-transform ${sharedOpen ? 'rotate-180' : ''}`} />
               </button>
@@ -345,6 +368,7 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
             <div>
               <p className="text-[10px] text-white/30 mb-2">
                 Use a team's tools, or share yours, via a synced folder or GitHub repo. Everyone on the same source sees the same tools.
+                A folder of scripts without manifests works too: they show up under "Needs setup".
               </p>
               <div className="flex items-center mb-3">
                 <div className="flex items-center gap-3">
@@ -397,7 +421,7 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
             {settings !== null && sharedSources.length === 0 && (
               <div className="rounded-lg border border-dashed border-white/10 p-4 text-center">
                 <FolderOpen size={20} className="mx-auto mb-2 text-white/20" />
-                <p className="text-[11px] text-white/30">No shared folders</p>
+                <p className="text-[11px] text-white/30">No team library</p>
                 <p className="text-[10px] text-white/20 mt-0.5 text-balance">Only needed to share tools with a team.</p>
               </div>
             )}
@@ -454,26 +478,6 @@ export function SettingsPanel({ onClose, onSourcesChanged, focus, onRerunSetup }
               ))}
             </div>
 
-            {sharedSources.length > 0 && (
-            <div className="mt-3 space-y-1">
-              <label className="text-[10px] text-white/30">Publish to</label>
-              <p className="text-[10px] text-white/20">Where Publish sends your workspace tools.</p>
-              <select
-                value={settings?.defaultPublishTarget ?? ''}
-                onChange={(e) => settings && persist({ ...settings, defaultPublishTarget: e.target.value || undefined }, { rescan: false })}
-                className="w-full text-xs bg-[#1a1a1a] border border-white/[0.06] rounded px-2 py-1.5 text-white/70 focus:outline-none focus:border-white/20"
-              >
-                <option value="">First shared folder</option>
-                {settings?.sources
-                  .filter((s) => s.type === 'folder')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label || s.path}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            )}
             </div>
                 </div>
               )}

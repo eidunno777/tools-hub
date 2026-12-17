@@ -1,90 +1,94 @@
 # Tools Hub for Artists
 
-Two things in one:
+Tools Hub keeps your custom scripts, plugins and presets in one place, installs them in the right folder for each app, and shares them with your team.
 
-1. **One structure for all your apps.** Scripts, plugins and presets for After Effects, Cinema 4D, Houdini, Photoshop, Blender and the rest live in one place. Click **Install**, and new versions show an **Update** button. Any app can be added.
-2. **Built for AI authoring.** Describe a tool to any AI. It is installed for testing, then published so your team gets it on every machine.
+**In this guide:** [Get started](#get-started) · [Bring existing tools](#bring-your-existing-tools) · [Make a tool](#make-a-tool-two-ways-in) · [Edit a tool](#edit-a-tool) · [Publish and share](#publish-and-share) · [Add another app](#add-an-app-tools-hub-doesnt-know) · [Settings and safety](#settings-and-safety)
 
-## First run
+## Get started
 
-The first time you open Tools Hub, a short setup asks what brings you here:
+On first launch, pick what brings you here:
 
-- **Install tools my team shares:** choose the shared folder (on Google Drive, Dropbox, a network drive...) your team uses.
-- **Make my own tools with AI:** confirm your Workspace folder and connect your AI app (Cursor, Claude, Codex).
-- **Both:** all of the above.
+- **Install tools my team shares:** choose the shared folder (Google Drive, Dropbox, a network drive).
+- **Bring in tools I already have:** pick the folders they live in. See [Bring your existing tools](#bring-your-existing-tools).
+- **Make my own tools with AI:** confirm your Workspace folder and connect your AI app.
+- **Both.**
 
-Apps installed on your machine are found automatically. **Skip for now** is always safe: nothing is changed, and your Workspace is created the first time you make a tool or drop files onto the window.
+Your installed apps are found automatically. You can skip setup. Nothing changes until you make a tool or drop files on the window.
 
-After setup, a **Get started** card at the top of the window lists what is left (add a folder, install a tool, connect AI, create a tool). Items tick off on their own. Close it with the **x**. To run setup again, use **Settings → Re-run setup**. Your sources and Workspace are kept.
+A **Get started** card lists what is left and ticks items off on its own. Close it with **x**, or re-run setup from **Settings → Re-run setup**.
 
 ## Make a tool: two ways in
 
-Both end in the same place: a tool folder in your Workspace, installed into your app as a live-linked draft. Use whichever fits how you work. You can mix them.
+Both give you a tool folder in your Workspace, installed in your app as a live draft.
 
-| | How | Needs | Best for |
-|---|---|---|---|
-| **New tool** | Click **+ → New tool**, pick the app, describe the tool, click **Copy prompt**, paste it into any AI. | Nothing | Chatbots, or any AI you can't connect |
-| **Connect your AI agent** | **Settings → AI Agents → Connect.** Then just ask: "Make an After Effects script that…" in any project. | A one-time connect | Daily work with an agent |
+| | How | Best for |
+|---|---|---|
+| **New tool** | **+ → New tool**, pick the app, describe the tool, **Copy prompt**, paste into any AI. | ChatGPT, Gemini, or any AI you can't connect |
+| **Connected agent** | **Settings → AI Agents → Connect**, then ask: "Make an After Effects script that…" | Everyday work with Cursor, Claude or Codex |
 
-### New tool (copy the prompt)
+**Using a chatbot?** Drop the zip or files it gives you onto the Tools Hub window. Small mistakes are fixed for you.
 
-The prompt already contains your Workspace location and the rules for that app, so any AI can produce a tool Tools Hub understands.
+## Bring your existing tools
 
-- **Chatbot (ChatGPT, Claude, Gemini…):** the AI replies with a zip or files. Drop them onto the Tools Hub window. The hub fixes small mistakes and installs it.
-- **AI that writes files (Cursor, Claude Code, Codex):** it builds straight into the Workspace. Your Workspace explains itself to these tools with the `AGENTS.md` and `CLAUDE.md` files the hub keeps there.
+Already have scripts or plugins on your computer? Use **Add existing tools…** in the **+** menu, pick **Bring in tools I already have** during setup, or just drag folders, files or zips onto the window.
 
-### Connect your AI agent (MCP and skill)
+1. Tools Hub reads everything you drop and shows one row per tool. Badges tell you if a tool is **Already installed** in an app, **Updates** a tool you already have, or **Has manifest** (made for Tools Hub).
+2. A folder of loose scripts becomes **one tool** by default. Switch the row to **Split** to get one tool per script.
+3. Choose where they go:
+   - **Copy into my workspace** (default): your originals are never touched.
+   - **Keep where they are**: Tools Hub adds its small manifest file next to your files (loose files move into their own folder) and watches that folder. It asks before running installers from it.
+4. Click **Add**. Nothing is installed until you click **Install** on a card. If a script is already in the app, you are warned first, and Install turns it into a live link.
+
+Tools in a folder Tools Hub watches but cannot recognise yet appear under **Needs setup**. **Generate all** shows exactly which manifests it will create and which files will move, and only runs after you confirm. **Ignore** hides an item for good without deleting anything.
+
+Using an AI agent? Say "bring in the tools in `D:\Scripts`" and it will scan the folder and import it for you.
+
+## Connect your AI agent (MCP and skill)
 
 1. Open **Settings → AI Agents**.
-2. Click **Connect** next to Cursor, Claude Desktop, Claude Code or Codex (or **Connect all**).
-3. Follow the restart note on the row. Claude Desktop is closed and reopened for you (it asks first).
-4. The row shows **Ready** once Tools Hub starts correctly from that app.
+2. Click **Connect** next to Cursor, Claude or Codex, or **Connect all**.
+3. Restart the app if the row says so.
+4. Wait for **Ready**.
 
-Your agent can then read the spec, list your apps, create, validate, edit and install tools. **Publishing always asks you first** in Tools Hub. For other MCP apps, use **Copy config for other apps**. Codex works in project threads, not ChatGPT chats.
+Your agent can then create, check, edit and install tools. **Publishing always asks you first.** Codex works in project threads, not ChatGPT chats. For any other MCP app, use **Copy config for other apps**.
 
-Connecting also installs the `new-hub-tool` skill for Cursor, Claude Code and Codex, so you can ask in plain language from any project without opening your Workspace. The hub keeps the skill up to date, and leaves a `new-hub-tool` skill you wrote yourself alone. Claude Desktop has no skills folder, so it relies on the built-in MCP instructions.
+Connecting also adds the `new-hub-tool` skill, so you can ask in plain language from any project.
+
+Building your own agent workflow? See [AGENT-TOOLS.md](AGENT-TOOLS.md).
 
 ## Edit a tool
 
-Hover a tool's card and click the **pencil**, or right-click it and choose **Edit with AI**. Say what should change and click **Copy prompt**. The prompt already points at that tool and its files.
+Hover a tool's card and click the **pencil**, or right-click it and choose **Edit with AI**. Describe the change, then:
 
-- **Connected agent or skill:** just tell it what to fix ("fix the crash in Trim to Comp"). It opens and edits the tool.
-- **AI that writes files:** paste the prompt. It edits the tool in place, and the change is live in your app.
-- **Chatbot:** paste the prompt, then drop the AI's file or zip onto Tools Hub. It offers **Replace** and shows how many files changed. Files that aren't in the zip are kept, and the tool's id, version and `.env` never change.
-- **Tool from a shared folder:** click **Copy & edit**. Tools Hub makes your own editable copy in your Workspace first, and reinstalls it as a live link. The shared original stays untouched until you publish.
+- **Connected agent:** just say it ("fix the crash in Scan Missing").
+- **Any other AI:** click **Copy prompt**, paste it, then drop the result onto Tools Hub and choose **Replace**.
+- **Tool from a shared folder:** click **Copy & edit** first. You get your own copy, and the original stays untouched until you publish.
 
-When you're happy, click **Publish**.
-
-### Undo and remove
-
-Right-click a Workspace tool for two more options:
-
-- **Revert to Previous Version:** every AI edit or **Replace** saves a snapshot first (the last 5 are kept), so a bad change is one click to undo. Reverting is itself undoable.
-- **Delete Tool…:** removes the tool from every app it is installed in, then moves its Workspace folder to the Trash or Recycle Bin. It confirms first and shows what will be removed. A published copy in your shared folder is left alone. If any app can't be cleaned up, nothing is deleted and the hub tells you which one.
-
-Connected agents can do the same (`revert_tool`, `uninstall_tool`, `delete_tool`), but removing anything always asks you to confirm in Tools Hub.
+**Undo:** every AI edit saves a snapshot first. Right-click → **Revert to Previous Version**.
+**Remove:** right-click → **Delete Tool…**. It confirms first and leaves published copies alone.
 
 ## Publish and share
 
-Click **Publish**, then choose Patch, Minor or Major. Tools Hub bumps the version and copies the tool to your shared folder. You never edit version numbers by hand.
+1. Click **Publish** and choose Patch, Minor or Major. Tools Hub sets the version for you.
+2. Put your tools folder somewhere shared (Google Drive, Dropbox, a network drive, or a GitHub repo).
+3. Teammates add it under **Settings → Tool Sources**.
 
-Put your tools folder on Google Drive, Dropbox or a network drive. Every teammate or computer adds that folder under **Settings → Tool Sources → Folder**, and sees an **Update** button when a new version appears. **Update all** in the header installs every pending update at once. You can also share via a **GitHub** repo.
+When you publish a new version, their cards show an **Update** button. **Update all** installs everything pending. Nothing installs by itself.
 
-Use the **search** box in the header to find a tool by name, and the sidebar to browse by app.
+More on folders and GitHub: [SOURCES.md](SOURCES.md).
 
 ## Add an app Tools Hub doesn't know
 
-Settings → **Host Apps → Add host app**. Tell it the app's name, where tools should go, and what kinds of tools it takes (scripts, plugins, presets…). Or click **Copy AI prompt** and let your AI set it up. Hosts you add show up in New tool, the sidebar and the AI prompt like built-in apps. Details: [HOSTS.md](HOSTS.md).
+**Settings → Host Apps → Add host app.** Enter the app's name, where tools go, and what kinds it takes. Or click **Copy AI prompt** and let your AI fill it in. Added apps work like built-in ones. Details: [HOSTS.md](HOSTS.md).
 
-## Settings
+## Settings and safety
 
-- **Tool Sources:** where tools come from (**Folder** or **GitHub**). Shield: green = trusted, amber = asks before running installers. Toggle turns a source off; trash removes it (files stay).
-- **Host Apps:** your own apps, and install-folder overrides if an app isn't found automatically.
-- **AI Agents:** connect Cursor, Claude Desktop, Claude Code and Codex.
-- **Rescan & Close:** reload after changes.
+- **Tool Sources:** where tools come from. A green shield is trusted. Amber asks before running installers.
+- **Host Apps:** your own apps, and folder overrides if an app isn't found.
+- **AI Agents:** connect or disconnect Cursor, Claude and Codex.
 
-Only add sources you trust. Installers can run code on your machine. Tools Hub shows the script and asks before running installer scripts that nobody clicked for (a new Workspace tool or an agent's install). Tick **Always allow this tool** to skip the prompt until the script changes. Adding a host app through an agent also asks first, and folders such as Startup or system locations are refused.
+Only add sources you trust. Installers can run code. Tools Hub shows the script and asks first when nobody clicked Install. A tool only shows as installed once its files are really in place.
 
-A tool is shown as installed only when its files are actually in the app's folder. If a copy goes missing (for example a write to Program Files was denied), the card goes back to **Install** instead of claiming success.
+## Need more?
 
-More: [CREATING-TOOLS.md](CREATING-TOOLS.md) · [MANIFEST.md](MANIFEST.md)
+[Creating a tool by hand](CREATING-TOOLS.md) · [Manifest reference](MANIFEST.md) · [Supported apps](HOSTS.md)

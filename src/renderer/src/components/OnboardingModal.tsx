@@ -1,20 +1,23 @@
 import { useState, useEffect, useRef } from 'react'
-import { FolderOpen, CheckCircle2, ChevronRight, ChevronLeft, Loader2, Hammer, Download, Sparkles, Layers, X } from 'lucide-react'
+import { FolderOpen, FolderInput, FileArchive, CheckCircle2, ChevronRight, ChevronLeft, Loader2, Hammer, Download, Sparkles, Layers, X } from 'lucide-react'
 import type { DetectedApps } from '../../../shared/types'
 import { appDisplayName } from '../../../shared/app-versions'
 import type { HubSettings, ToolSource, UserIntent } from '../../../shared/settings-types'
+import type { SuggestedToolFolder } from '../../../shared/authoring-types'
 import { HubConfig } from '../../../shared/hub.config'
 import { ConnectAiInline } from './ConnectAiInline'
 
 interface Props {
-  onComplete: (settings: HubSettings) => void
+  /** `importPaths` are the folders/files picked for "I already have tools"; the app opens the review once setup is saved. */
+  onComplete: (settings: HubSettings, importPaths?: string[]) => void
 }
 
 type Step = 'intent' | 'details'
 
 const INTENTS: { id: UserIntent; title: string; hint: string; icon: typeof Download }[] = [
-  { id: 'install', title: 'Install tools my team shares', hint: 'Use tools from a shared folder or GitHub', icon: Download },
+  { id: 'install', title: 'Install tools my team shares', hint: 'Use tools from a team library or GitHub', icon: Download },
   { id: 'author', title: 'Make my own tools with AI', hint: 'Build tools for your apps with an AI assistant', icon: Sparkles },
+  { id: 'import', title: 'Bring in tools I already have', hint: 'Scripts and plugins already on your computer', icon: FolderInput },
   { id: 'both', title: 'Both', hint: 'Use shared tools and make your own', icon: Layers },
 ]
 
@@ -51,6 +54,9 @@ export function OnboardingModal({ onComplete }: Props) {
 
   const wantsInstall = intent === 'install' || intent === 'both'
   const wantsAuthor = intent === 'author' || intent === 'both'
+  const wantsImport = intent === 'import'
+  const [importPaths, setImportPaths] = useState<string[]>([])
+  const [suggested, setSuggested] = useState<SuggestedToolFolder[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -58,6 +64,10 @@ export function OnboardingModal({ onComplete }: Props) {
       .getDetectedApps()
       .then((a) => !cancelled && setApps(a))
       .catch(() => !cancelled && setApps({ afterEffects: [], cinema4d: [], houdini: [] }))
+    window.api
+      .getSuggestedToolFolders()
+      .then((list) => !cancelled && setSuggested(list))
+      .catch(() => {})
     // Keep values from a previous run (Re-run setup in Settings); otherwise offer the default workspace.
     Promise.all([window.api.getSettings(), window.api.getDefaultWorkspacePath()])
       .then(([s, def]) => {
@@ -114,6 +124,11 @@ export function OnboardingModal({ onComplete }: Props) {
     setFolders((prev) => (prev.find((s) => s.path === path) ? prev : [...prev, src]))
   }
 
+  const addImportPaths = (paths: string[]) =>
+    setImportPaths((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))])
+
+  const pickImport = async (mode: 'files' | 'folder') => addImportPaths(await window.api.pickImportPaths(mode))
+
   const chooseWorkspace = async () => {
     const path = await window.api.openFolderDialog()
     if (path) setWorkspacePath(path)
@@ -135,7 +150,7 @@ export function OnboardingModal({ onComplete }: Props) {
         updated = {
           ...current,
           sources: [...current.sources, ...added],
-          workspacePath: wantsAuthor && workspacePath ? workspacePath : current.workspacePath,
+          workspacePath: (wantsAuthor || wantsImport) && workspacePath ? workspacePath : current.workspacePath,
           defaultPublishTarget: current.defaultPublishTarget ?? added[0]?.id,
           authorName: authorName.trim() || current.authorName,
           intent: intent ?? 'both',
@@ -143,7 +158,7 @@ export function OnboardingModal({ onComplete }: Props) {
           onboardingComplete: true,
         }
       }
-      onComplete(await window.api.setSettings(updated))
+      onComplete(await window.api.setSettings(updated), !skip && wantsImport ? importPaths : undefined)
     } finally {
       setFinishing(false)
     }
@@ -177,6 +192,8 @@ export function OnboardingModal({ onComplete }: Props) {
                 ? 'Where do your shared tools live?'
                 : intent === 'author'
                   ? 'Set up your workspace and AI assistant.'
+                  : intent === 'import'
+                    ? 'Point at the scripts or plugins you already have. You review everything before it is added.'
                   : 'Connect your shared tools and set up your workspace.'}
           </p>
         </div>
@@ -269,7 +286,63 @@ export function OnboardingModal({ onComplete }: Props) {
             </section>
           )}
 
-          {step === 'details' && wantsAuthor && (
+          {step === 'details' && wantsImport && (
+            <section className="space-y-3">
+              <p className="text-xs text-white/60">Choose what to bring in. Nothing is copied or changed until you confirm.</p>
+
+              {suggested.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[10px] text-white/30">Found on this computer</p>
+                  {suggested.map((f) => {
+                    const picked = importPaths.includes(f.path)
+                    return (
+                      <button
+                        key={f.path}
+                        onClick={() =>
+                          setImportPaths((prev) => (picked ? prev.filter((p) => p !== f.path) : [...prev, f.path]))
+                        }
+                        className={`w-full flex items-center gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                          picked ? 'bg-blue-500/20 border-blue-500/40' : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <FolderOpen size={13} className={picked ? 'text-blue-300' : 'text-white/40'} />
+                        <div className="min-w-0">
+                          <p className="text-xs text-white">{f.hostLabel} · {f.label}</p>
+                          <p className="text-[10px] text-white/30 truncate">{f.path}</p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {importPaths.filter((p) => !suggested.some((f) => f.path === p)).map((p) => (
+                <div key={p} className="flex items-center gap-3 rounded-lg bg-white/[0.04] border border-white/[0.06] px-3 py-2">
+                  <FolderOpen size={13} className="shrink-0 text-white/40" />
+                  <p className="flex-1 min-w-0 text-[11px] text-white/70 truncate" title={p}>{p}</p>
+                  <button
+                    onClick={() => setImportPaths((prev) => prev.filter((x) => x !== p))}
+                    className="p-1 rounded text-white/30 hover:text-white/80 hover:bg-white/10"
+                    aria-label="Remove"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+
+              <div className="flex items-center gap-4">
+                <button onClick={() => pickImport('folder')} className="flex items-center gap-2 text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                  <FolderOpen size={13} /> Choose a folder…
+                </button>
+                <button onClick={() => pickImport('files')} className="flex items-center gap-2 text-xs text-blue-400 hover:text-blue-300 transition-colors">
+                  <FileArchive size={13} /> Choose files or zips…
+                </button>
+              </div>
+              <p className="text-[10px] text-white/30">You can also do this any time from the + menu, or by dropping files on the window.</p>
+            </section>
+          )}
+
+          {step === 'details' && (wantsAuthor || wantsImport) && (
             <section className="space-y-3">
               {intent === 'both' && <h2 className="text-xs font-semibold text-white/70">Your tools</h2>}
               <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-4 py-3">
@@ -293,10 +366,12 @@ export function OnboardingModal({ onComplete }: Props) {
                   className="mt-1 w-full rounded-md bg-white/[0.06] border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-white/25 focus:outline-none focus:border-blue-400/50"
                 />
               </div>
-              <div>
-                <p className="text-[10px] text-white/30 mb-1.5">Connect your AI assistant so it can build tools for you:</p>
-                <ConnectAiInline />
-              </div>
+              {wantsAuthor && (
+                <div>
+                  <p className="text-[10px] text-white/30 mb-1.5">Connect your AI assistant so it can build tools for you:</p>
+                  <ConnectAiInline />
+                </div>
+              )}
             </section>
           )}
         </div>

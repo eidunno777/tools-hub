@@ -1,5 +1,5 @@
 import { copyFileSync, mkdirSync, existsSync, statSync, accessSync, constants } from 'fs'
-import { join, basename } from 'path'
+import { join, basename, dirname } from 'path'
 import { exec, execSync } from 'child_process'
 import { runElevatedPowerShell, psQuote } from '../win-elevate'
 import type { ToolManifest } from '../../../shared/types'
@@ -44,6 +44,7 @@ function ensureWritable(dir: string): Promise<void> {
 /** Copy file, with platform-appropriate elevation if needed */
 function copyWithElevation(src: string, dest: string): Promise<void> {
   try {
+    mkdirSync(dirname(dest), { recursive: true }) // package files may sit in sub-folders
     copyFileSync(src, dest)
     return Promise.resolve()
   } catch (err: unknown) {

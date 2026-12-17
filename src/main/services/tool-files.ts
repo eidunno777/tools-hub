@@ -39,7 +39,7 @@ export const DEFAULT_IGNORES: string[] = [
   'npm-debug.log*',
   'yarn-debug.log*',
   'yarn-error.log*',
-  // Secrets: never copy into a shared folder
+  // Secrets: never copy into a team library
   '.env',
   '.env.*',
   // Hub bookkeeping

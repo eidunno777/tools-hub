@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { HubSettings } from '../../../shared/settings-types'
 import type { ToolState } from '../../../shared/types'
 
-export type ChecklistItemId = 'source' | 'install' | 'ai' | 'create'
+export type ChecklistItemId = 'source' | 'bring' | 'install' | 'ai' | 'create'
 
 export interface ChecklistItem {
   id: ChecklistItemId
@@ -46,13 +46,20 @@ export function useOnboardingProgress(
 
   const done: Record<ChecklistItemId, boolean> = {
     source: settings.sources.some((s) => s.type !== 'workspace' && s.enabled),
+    bring: !!settings.importedOnce,
     install: toolStates.some((t) => t.installStatus === 'installed' || t.installStatus === 'update_available'),
     ai: aiConnected,
     create: toolStates.some((t) => t.tool._sourceType === 'workspace'),
   }
 
   const ids: ChecklistItemId[] =
-    settings.intent === 'install' ? ['source', 'install'] : settings.intent === 'author' ? ['ai', 'create'] : ['source', 'install', 'ai', 'create']
+    settings.intent === 'install'
+      ? ['source', 'install']
+      : settings.intent === 'author'
+        ? ['ai', 'create']
+        : settings.intent === 'import'
+          ? ['bring', 'install']
+          : ['source', 'install', 'ai', 'create']
   // "Install a tool" only makes sense once there is a tool to install.
   const installHidden = toolStates.length === 0
   const items = ids.filter((id) => id !== 'install' || !installHidden).map((id) => ({ id, done: done[id] }))

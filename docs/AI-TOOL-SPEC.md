@@ -9,7 +9,7 @@ Tools Hub installs "tools" into creative apps. A tool is a folder with a `tool.m
 1. One folder per tool directly inside the workspace: `<Workspace>/<Tool Name>/`. The folder holds `tool.manifest.json` and the tool's files.
 2. Pick the matching kind from the table. Copy its manifest fields exactly. Do not invent `toolType` values.
 3. Validate the manifest against `tool.manifest.schema.json` (in the workspace root) when you can.
-4. Testing: if the Tools Hub MCP server is connected, call `dev_install` after `validate_tool` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
+4. Testing: if the Tools Hub MCP server is connected, call `dev_install` after `validate_tool` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a team library to share with; many users work alone and never publish.
 5. Do not bump `version` by hand. Publish bumps it. Only change it if the user asks.
 6. Never edit other tools' folders, `_examples/`, or files outside the tool you were asked about.
 7. Never put secrets, `node_modules/`, `.git/` or build output in a tool folder. Publish skips them, but keep them out anyway.
@@ -21,8 +21,8 @@ Required fields: `id`, `name`, `description`, `category`, `toolType`, `version`,
 
 - `id`: lowercase kebab-case (`my-tool`). Stable forever; changing it loses install history.
 - `version`: semver `1.2.3`.
-- `downloadUrl`: always `""` for tools in a workspace or shared folder.
-- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, or the id of a custom host from `hosts/*.json`).
+- `downloadUrl`: always `""` for tools in a workspace or team library.
+- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, `nuke`, or the id of a custom host from `hosts/*.json`).
 - `icon`: a lucide icon name, for example `wand-sparkles`, `box`, `film`.
 - `installDetection.relativePath` is relative to the host's install folder, not to the tool folder. For single-file tools it equals `fileName`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with `//`.
@@ -39,6 +39,16 @@ When the user asks to change a tool that already exists, do not create a new one
 4. Leave other tools alone. Do not bump `version`; Publish does that. Never call `delete_tool` or `uninstall_tool` unless the user asked to remove the tool.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto Tools Hub, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.
+
+## Bringing in tools the user already has
+
+When the user points at a folder of scripts or plugins they already own, do not rebuild them. With MCP:
+
+1. `scan_folder` (read-only) lists what Tools Hub sees: one entry per tool with its kind, confidence and whether it already has a manifest. A folder of 2+ loose scripts is one package, with `split` listing the scripts it could become separately.
+2. Ask the user only when it matters: one package or one tool per script, and whether to copy or keep the files where they are.
+3. `import_tools` with `paths`. `placement: "copy"` (default) copies into the workspace and never touches the originals. `placement: "in-place"` writes manifests where the files are, but only inside the workspace or a team library the user already added (loose files move into their own folder). `mode: "split"` makes one tool per script. Pass `kindKey` only for items that cannot be recognised (this turns the split offer off).
+4. Nothing is installed by importing. If a copy of the script already sits in the host app, tell the user before `dev_install`, which replaces it with a live link.
+5. Without MCP, tell the user to drop the folder onto Tools Hub (or use Add existing tools).
 
 ## Adding a host app
 
@@ -98,6 +108,8 @@ Use the `Kind` column to choose. `{id}` stands for the manifest id.
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
+| `nuke-gizmo` | Nuke | `host_tool` | host: "nuke", target: "gizmos" | fileName `{id}.gizmo` | file_exists `{id}.gizmo` |
+| `nuke-python` | Nuke | `host_tool` | host: "nuke", target: "python" | fileName `{snake}.py` | file_exists `{snake}.py` |
 
 ## Host notes
 
@@ -215,6 +227,15 @@ A .tox is a binary component saved from TouchDesigner (right-click a COMP > Save
 
 Docs: https://docs.derivative.ca/Palette, https://docs.derivative.ca/Python
 
+### Nuke
+
+Python 3 with the nuke module (Nuke 13+; older versions are Python 2). Tools install into the per-user ~/.nuke folder, which is already on the plugin path and sys.path: a .gizmo there shows up by name in the Tab menu, and a .py there can be imported from menu.py or init.py (this kind does not edit those files). Gizmos are text node graphs (Group { ... } ending with end_group) normally saved from Nuke via Other > Group > Export as gizmo; user knobs are declared with addUserKnob. Restart Nuke after installing. Headless runs use "nuke -t script.py".
+
+- `nuke-gizmo`: Text .gizmo in ~/.nuke; the file name is the node name in the Tab menu. Needs a Nuke restart (or nuke.pluginAddPath refresh) to appear.
+- `nuke-python`: File name is the snake_case id and is the module name, so it must be a valid identifier. Lives in ~/.nuke next to init.py/menu.py; import it from menu.py to register menus.
+
+Docs: https://learn.foundry.com/nuke/developers/latest/pythondevguide/, https://learn.foundry.com/nuke/content/comp_environment/configuring_nuke/plugin_installation.html
+
 ### Other
 
 Installer scripts run unattended from the tool folder with the user's permissions: no prompts, idempotent, exit 0 on success and non-zero with a message on stdout/stderr on failure. Use install.bat/.ps1 on Windows and install.sh on macOS. Anything that belongs to a known app should be a host/kind instead.
@@ -228,7 +249,7 @@ Paste the prompt below (or just link this page and say "follow this spec"), desc
 ```text
 You are helping me build a "tool" for Tools Hub, a desktop app that installs scripts and plugins into creative apps.
 
-I want a tool for one of: After Effects (ae-script, ae-panel, ae-cep, ae-preset, ae-template, ae-plugin); Cinema 4D (c4d-script, c4d-plugin); Houdini (houdini-package); Figma (figma-plugin); Photoshop (photoshop-script, photoshop-actions, photoshop-brushes, photoshop-patterns); Illustrator (illustrator-script); Blender (blender-addon); Unreal Engine (unreal-plugin, unreal-python); Unity (unity-package); Cavalry (cavalry-script); Premiere Pro (premiere-cep); ZBrush (zbrush-script); TouchDesigner (touchdesigner-palette); Other (os-installer).
+I want a tool for one of: After Effects (ae-script, ae-panel, ae-cep, ae-preset, ae-template, ae-plugin); Cinema 4D (c4d-script, c4d-plugin); Houdini (houdini-package); Figma (figma-plugin); Photoshop (photoshop-script, photoshop-actions, photoshop-brushes, photoshop-patterns); Illustrator (illustrator-script); Blender (blender-addon); Unreal Engine (unreal-plugin, unreal-python); Unity (unity-package); Cavalry (cavalry-script); Premiere Pro (premiere-cep); ZBrush (zbrush-script); TouchDesigner (touchdesigner-palette); Nuke (nuke-gizmo, nuke-python); Other (os-installer).
 Tool name: Example Tool
 What it should do: <describe your tool here>
 
@@ -252,8 +273,8 @@ Required fields: `id`, `name`, `description`, `category`, `toolType`, `version`,
 
 - `id`: lowercase kebab-case (`my-tool`). Stable forever; changing it loses install history.
 - `version`: semver `1.2.3`.
-- `downloadUrl`: always `""` for tools in a workspace or shared folder.
-- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, or the id of a custom host from `hosts/*.json`).
+- `downloadUrl`: always `""` for tools in a workspace or team library.
+- `category`: the host's short id (`ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, `nuke`, or the id of a custom host from `hosts/*.json`).
 - `icon`: a lucide icon name, for example `wand-sparkles`, `box`, `film`.
 - `installDetection.relativePath` is relative to the host's install folder, not to the tool folder. For single-file tools it equals `fileName`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with `//`.
@@ -288,6 +309,8 @@ Available kinds:
 | `premiere-cep` | Premiere Pro | `host_tool` | host: "premiere", target: "cep", folderName: "{id}" | folder | file_exists `{id}/CSXS/manifest.xml` |
 | `zbrush-script` | ZBrush | `host_tool` | host: "zbrush", target: "scripts" | fileName `{id}.txt` | file_exists `{id}.txt` |
 | `touchdesigner-palette` | TouchDesigner | `host_tool` | host: "touchdesigner", target: "palette" | fileName `{id}.tox` | file_exists `{id}.tox` |
+| `nuke-gizmo` | Nuke | `host_tool` | host: "nuke", target: "gizmos" | fileName `{id}.gizmo` | file_exists `{id}.gizmo` |
+| `nuke-python` | Nuke | `host_tool` | host: "nuke", target: "python" | fileName `{snake}.py` | file_exists `{snake}.py` |
 
 Do not add manifest fields that are not listed. When done, reply with one line on what to try in the app. Do not give install steps: Tools Hub installs the tool automatically.
 ```

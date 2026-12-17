@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import type { ToolManifest } from '../../shared/types'
 
@@ -185,6 +185,53 @@ export function removeLinkIfPresent(path: string): boolean {
  */
 export function clearLinks(maps: LinkMapping[]): void {
   for (const m of maps) removeLinkIfPresent(m.dest)
+}
+
+export interface MovedAside {
+  from: string
+  to: string
+}
+
+export interface ProtectOptions {
+  /** True when `dest` is a copy the hub wrote and nobody has added to, so replacing it loses nothing. */
+  isReplaceable: (dest: string) => boolean
+  /** Folder outside the host's scan path where displaced copies are kept. */
+  keepDir: string
+  now?: () => number
+}
+
+function moveTo(from: string, to: string): void {
+  try {
+    renameSync(from, to)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
+    cpSync(from, to, { recursive: true })
+    rmSync(from, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Before a live-link install touches `maps`, move any existing destination the hub does not own
+ * (an artist's own copy, or a hub copy someone added files to) out of the way into `keepDir`, so
+ * linking never deletes it. Links and loader stubs are not copies and are left for clearLinks.
+ * Throws, leaving everything in place, when a copy cannot be moved.
+ */
+export function moveUnmanagedAside(maps: LinkMapping[], opts: ProtectOptions): MovedAside[] {
+  const moved: MovedAside[] = []
+  const stamp = new Date((opts.now ?? Date.now)()).toISOString().replace(/[:.]/g, '-')
+  for (const m of maps) {
+    if (!existsSync(m.dest) || isLink(m.dest) || isLinkStub(m.dest) || opts.isReplaceable(m.dest)) continue
+    mkdirSync(opts.keepDir, { recursive: true })
+    let to = join(opts.keepDir, `${basename(m.dest)}.${stamp}`)
+    for (let i = 2; existsSync(to); i++) to = join(opts.keepDir, `${basename(m.dest)}.${stamp}-${i}`)
+    try {
+      moveTo(m.dest, to)
+    } catch (err) {
+      throw new Error(`Could not move your existing copy of ${basename(m.dest)} out of the way (${(err as Error).message}). Nothing was changed.`)
+    }
+    moved.push({ from: m.dest, to })
+  }
+  return moved
 }
 
 export interface ApplyLinksOptions {

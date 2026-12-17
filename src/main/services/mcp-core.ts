@@ -1,5 +1,5 @@
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'fs'
-import { dirname, isAbsolute, join, relative } from 'path'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'path'
 import { homedir } from 'os'
 import type { AppVersion, ToolManifest } from '../../shared/types'
 import type { HubSettings } from '../../shared/settings-types'
@@ -13,6 +13,8 @@ import { isDirectory, lineEndingFor, listToolFiles, loadToolIgnore, normalizeLin
 import { FromPathError, collectFromPath, sha256File, verifyToolFiles, type SourceFile } from './mcp-files'
 import { applyToolUpdate, planToolUpdate, readEditFiles, type IncomingFile } from './tool-update'
 import { validatePayload } from './payload-validation'
+import { analyzeImports, generateInPlace, importPathMany, splitInPlace } from './tool-importer'
+import { markSeen } from './workspace-seen'
 import { headlessTargetFor, runHeadlessTest } from './headless-test'
 import { listSnapshots, revertTool, snapshotTool } from './tool-snapshots'
 import { inferTool, invalidKeysFromErrors, repairManifest } from './tool-inferrer'
@@ -148,7 +150,7 @@ export const MCP_TOOLS = [
   {
     name: 'get_workspace',
     description:
-      'Returns the Tools Hub workspace folder (where workspace tools live), whether Tools Hub can write to it, the shared folders, and how to hand files over. If your own file tools can write anywhere Tools Hub can read, write the tool files there and pass that folder as fromPath to create_tool / update_tool instead of sending contents.',
+      'Returns the Tools Hub workspace folder (where workspace tools live), whether Tools Hub can write to it, the team libraries, and how to hand files over. If your own file tools can write anywhere Tools Hub can read, write the tool files there and pass that folder as fromPath to create_tool / update_tool instead of sending contents.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -239,16 +241,47 @@ export const MCP_TOOLS = [
   {
     name: 'list_tools',
     description:
-      'Lists tools in the user workspace and shared folders, one compact row each: id, name, version, kind, location ("workspace" or "folder" = shared folder). A tool in both appears once as "workspace" with inSharedFolder (and sharedVersion when it differs). installState appears when Tools Hub is running. Filter with host, kind, location and query. verbose=true returns the old full rows (dir, toolType, host, one row per copy).',
+      'Lists tools in the user workspace and team libraries, one compact row each: id, name, version, kind, location ("workspace" or "folder" = team library). A tool in both appears once as "workspace" with inSharedFolder (and sharedVersion when it differs). installState appears when Tools Hub is running. Filter with host, kind, location and query. verbose=true returns the old full rows (dir, toolType, host, one row per copy).',
     inputSchema: {
       type: 'object',
       properties: {
         host: { type: 'string', description: 'Host id, e.g. houdini, aftereffects, os.' },
         kind: { type: 'string', description: 'Kind key, e.g. os-installer.' },
-        location: { type: 'string', enum: ['workspace', 'folder'], description: 'workspace, or folder (a shared folder).' },
+        location: { type: 'string', enum: ['workspace', 'folder'], description: 'workspace, or folder (a team library).' },
         query: { type: 'string', description: 'Case-insensitive text matched against id, name and description.' },
         verbose: { type: 'boolean' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'scan_folder',
+    description:
+      'Looks inside a folder (or at a file or zip) of tools the user already has and reports what Tools Hub would make of it, without changing anything: one entry per tool found with its detected kind, confidence, reasons, file count and whether it already has a manifest. A folder of 2+ loose scripts is reported as one package ("mode": "package") with "split" listing the scripts it could become as separate tools. Grouping folders (Studio/App/Tool) are walked up to 3 levels. Call this before import_tools.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Absolute path of a folder, script or zip on this computer.' },
+        kind: { type: 'string', description: 'Force this kind key for items that cannot be recognised.' },
+        mode: { type: 'string', enum: ['package', 'split'], description: 'How a folder of loose scripts is read. Default package.' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'import_tools',
+    description:
+      'Brings tools the user already has into Tools Hub. placement "copy" (default) copies each path into the workspace and never touches the original. placement "in-place" writes manifests where the files are, but only inside the workspace or a team library the user already added in Tools Hub (loose files move into their own folder); it cannot register new folders. A folder of 2+ loose scripts becomes ONE tool holding all of them (mode "package", default) or one tool per script (mode "split"). Nothing is installed: use dev_install, and warn the user when a copy of the script already sits in the host app. Run scan_folder first and validate_tool on the results.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of folders, scripts or zips (up to 50).' },
+        placement: { type: 'string', enum: ['copy', 'in-place'] },
+        mode: { type: 'string', enum: ['package', 'split'] },
+        kindKey: { type: 'string', description: 'Force this kind key for items that cannot be recognised.' },
+      },
+      required: ['paths'],
       additionalProperties: false,
     },
   },
@@ -317,7 +350,7 @@ export const MCP_TOOLS = [
   {
     name: 'read_file',
     description:
-      'Reads one file inside a tool folder (any tool in the workspace or shared folders), for files too large for get_tool or to read part of a file. Paths outside the tool folder, and files the hub never stores (.env, node_modules...), are refused.',
+      'Reads one file inside a tool folder (any tool in the workspace or team libraries), for files too large for get_tool or to read part of a file. Paths outside the tool folder, and files the hub never stores (.env, node_modules...), are refused.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -445,7 +478,7 @@ export const MCP_TOOLS = [
   {
     name: 'delete_tool',
     description:
-      'Uninstalls a workspace tool everywhere and moves its workspace folder to the Trash / Recycle Bin. Published copies in a shared folder are left alone. The user must approve a confirmation dialog in Tools Hub. Only call this when the user asked to delete the tool. Requires the app to be running.',
+      'Uninstalls a workspace tool everywhere and moves its workspace folder to the Trash / Recycle Bin. Published copies in a team library are left alone. The user must approve a confirmation dialog in Tools Hub. Only call this when the user asked to delete the tool. Requires the app to be running.',
     inputSchema: {
       type: 'object',
       properties: { toolId: { type: 'string' } },
@@ -456,7 +489,7 @@ export const MCP_TOOLS = [
   {
     name: 'publish_tool',
     description:
-      'Publishes a workspace tool to the shared folder. The user must approve a confirmation dialog in Tools Hub. Requires the app to be running.',
+      'Publishes a workspace tool to the team library. The user must approve a confirmation dialog in Tools Hub. Requires the app to be running.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -965,6 +998,130 @@ function canWrite(dir: string): boolean {
   }
 }
 
+// ─── Bring existing tools ────────────────────────────────────────────────────
+
+type ImportMode = 'package' | 'split'
+
+function modeArg(args: Record<string, unknown>): ImportMode {
+  const m = str(args, 'mode', false)
+  if (m && m !== 'package' && m !== 'split') throw new ToolError('"mode" must be "package" or "split".')
+  return m === 'split' ? 'split' : 'package'
+}
+
+function absolutePath(p: unknown, label: string): string {
+  if (typeof p !== 'string' || !p.trim()) throw new ToolError(`${label} must be a non-empty string.`)
+  if (!isAbsolute(p)) throw new ToolError(`${label} must be an absolute path ("${p}").`)
+  if (!existsSync(p)) throw new ToolError(`${label} does not exist: ${p}`)
+  return p
+}
+
+async function scanFolderHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const s = readSettingsFile(deps.userDataDir)
+  const path = absolutePath(args.path, '"path"')
+  const kind = str(args, 'kind', false)
+  if (kind && !getKind(kind)) throw new ToolError(`Unknown kind "${kind}". Call list_hosts for valid keys.`)
+  const existingIds = new Set((await listLocalTools(s)).map((t) => t.manifest.id))
+  const res = analyzeImports([path], { author: authorOf(s), existingIds }, kind || undefined, modeArg(args))
+  if (!res.ok) throw new ToolError(res.details?.length ? `${res.error} ${res.details.join('; ')}` : res.error)
+  return {
+    path,
+    items: res.items.map((it) => ({
+      path: it.path,
+      name: it.draft.manifest.name,
+      kind: it.draft.kindKey ?? null,
+      confidence: it.draft.confidence,
+      reasons: it.draft.reasons,
+      files: it.fileCount,
+      ...(it.alreadyManaged ? { alreadyManaged: true } : {}),
+      ...(it.isZip ? { zip: true } : {}),
+      ...(!it.draft.kindKey ? { needsKind: true } : {}),
+      ...(it.split
+        ? { mode: it.mode ?? 'package', split: it.split.map((x) => ({ path: x.path, name: x.draft.manifest.name, kind: x.draft.kindKey ?? null })) }
+        : {}),
+    })),
+    next: 'Call import_tools with the paths you want. Items with needsKind need a kindKey. A folder with "split" becomes one package tool unless you pass mode "split".',
+  }
+}
+
+async function importToolsHandler(deps: McpDeps, args: Record<string, unknown>): Promise<unknown> {
+  const s = readSettingsFile(deps.userDataDir)
+  if (!s.workspacePath) throw new ToolError('No workspace folder is set. Ask the user to choose one in Tools Hub (Settings).')
+  const raw = args.paths
+  if (!Array.isArray(raw) || raw.length === 0) throw new ToolError('"paths" must be a non-empty array of absolute paths.')
+  if (raw.length > 50) throw new ToolError('Pass at most 50 paths per call.')
+  const paths = raw.map((p, i) => absolutePath(p, `"paths[${i}]"`))
+  const placement = str(args, 'placement', false) || 'copy'
+  if (placement !== 'copy' && placement !== 'in-place') throw new ToolError('"placement" must be "copy" or "in-place".')
+  const mode = modeArg(args)
+  const kindKey = str(args, 'kindKey', false) || undefined
+  if (kindKey && !getKind(kindKey)) throw new ToolError(`Unknown kindKey "${kindKey}". Call list_hosts for valid keys.`)
+
+  const ctx = { stateDir: deps.userDataDir, authorName: authorOf(s) }
+  const ids = new Set((await listLocalTools(s)).map((t) => t.manifest.id))
+  const roots = [s.workspacePath, ...(s.sources ?? []).filter((x) => x.type === 'folder' && x.enabled && x.path).map((x) => x.path as string)]
+  const added: Array<{ toolId: string; name: string; toolDir: string }> = []
+  const skipped: Array<{ path: string; reason: string }> = []
+  const errors: Array<{ path: string; error: string }> = []
+  const SKIP_CODES = new Set(['duplicate_id', 'already_there', 'has_manifest'])
+  const note = (path: string, r: { code: string; error: string }): void => {
+    if (SKIP_CODES.has(r.code)) skipped.push({ path, reason: r.error })
+    else errors.push({ path, error: r.error })
+  }
+  const keep = (list: Array<{ toolDir: string; manifest: ToolManifest }>): void => {
+    // Imports are library-only: mark them seen before the hub rescans so it does not auto-install them.
+    markSeen(deps.userDataDir, s.workspacePath as string, list.map((t) => t.manifest.id))
+    for (const t of list) {
+      ids.add(t.manifest.id)
+      added.push({ toolId: t.manifest.id, name: t.manifest.name, toolDir: t.toolDir })
+    }
+  }
+
+  for (const path of paths) {
+    if (placement === 'copy') {
+      const r = importPathMany(ctx, { path, targetDir: s.workspacePath, kindKey, mode, existingIds: ids })
+      if (r.ok) {
+        keep(r.tools)
+        for (const f of r.failures) errors.push({ path: f.path, error: f.error })
+      } else note(path, r)
+      continue
+    }
+    const root = roots.find((dir) => resolve(dir) === resolve(path) || relative(dir, path) !== '' && !relative(dir, path).startsWith('..') && !isAbsolute(relative(dir, path)))
+    if (!root) {
+      errors.push({ path, error: 'in-place only works inside the workspace or a team library already added in Tools Hub. Use placement "copy", or ask the user to add the folder in Tools Hub first.' })
+      continue
+    }
+    // A grouping folder (Studio/App/Tool) expands into one item per tool inside it.
+    const analysis = analyzeImports([path], { author: ctx.authorName, existingIds: ids }, kindKey, mode)
+    if (!analysis.ok) {
+      note(path, analysis)
+      continue
+    }
+    for (const it of analysis.items) {
+      if (mode === 'split' && it.split && it.split.length >= 2) {
+        const r = splitInPlace(ctx, { path: it.path, kindKey, existingIds: ids })
+        if (r.ok) {
+          keep(r.tools)
+          for (const f of r.failures) errors.push({ path: f.path, error: f.error })
+        } else note(it.path, r)
+      } else {
+        const r = generateInPlace(ctx, { path: it.path, kindKey, existingIds: ids, packageAll: true, sourceRoot: root })
+        if (r.ok) keep([r])
+        else note(it.path, r)
+      }
+    }
+  }
+
+  if (added.length > 0) signalRescan(deps.userDataDir)
+  return {
+    added,
+    skipped,
+    errors,
+    next: added.length
+      ? 'Nothing is installed yet. Call validate_tool on each new tool. If a script of the same name already sits in the host app, tell the user: dev_install replaces that copy with a live link.'
+      : 'Nothing was added. Check "skipped" and "errors".',
+  }
+}
+
 function getWorkspaceHandler(deps: McpDeps): unknown {
   const s = readSettingsFile(deps.userDataDir)
   const ws = s.workspacePath
@@ -1279,6 +1436,10 @@ export async function callTool(deps: McpDeps, name: string, args: Record<string,
         return textResult(await validateHostHandler(deps, args))
       case 'list_tools':
         return textResult(await listToolsHandler(deps, args))
+      case 'scan_folder':
+        return textResult(await scanFolderHandler(deps, args))
+      case 'import_tools':
+        return textResult(await importToolsHandler(deps, args))
       case 'verify_files':
         return textResult(await verifyFilesHandler(deps, args))
       case 'create_tool':
@@ -1347,7 +1508,7 @@ export async function handleRpc(deps: McpDeps, msg: JsonRpcRequest): Promise<Jso
         capabilities: { tools: {} },
         serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
         instructions:
-          'Create tools for creative apps in the Tools Hub workspace. Call list_hosts (brief), then get_host and get_spec with the kind for the notes and a ready-to-copy manifest, then create_tool, then validate_tool. If you can write files, write the tool with your own file tools and pass the folder as fromPath to create_tool / update_tool instead of sending contents; check the copy with verify_files. If the host app is not listed (any software with a tools/plugins/skills folder), look it up with find_app and check_paths, then add it with create_host. Follow the afterInstall of each kind when telling the user how to try a tool. To change an existing tool call get_tool (listOnly=true for paths and hashes, or read_file for one file), then update_tool with fromPath, files or small find/replace patches (never create a copy); it snapshots first, so revert_tool undoes a bad change. validate_tool also lints the payload (ES3 for .jsx, Python syntax, installer scripts); test_tool runs Houdini, Blender and Cinema 4D tools headless. get_install_status tells whether a tool is installed. Use publish_tool only when the user asks to share. uninstall_tool and delete_tool remove a tool (the user confirms in the app): only call them when the user asked.' +
+          'Create tools for creative apps in the Tools Hub workspace. Call list_hosts (brief), then get_host and get_spec with the kind for the notes and a ready-to-copy manifest, then create_tool, then validate_tool. If you can write files, write the tool with your own file tools and pass the folder as fromPath to create_tool / update_tool instead of sending contents; check the copy with verify_files. If the host app is not listed (any software with a tools/plugins/skills folder), look it up with find_app and check_paths, then add it with create_host. Follow the afterInstall of each kind when telling the user how to try a tool. To change an existing tool call get_tool (listOnly=true for paths and hashes, or read_file for one file), then update_tool with fromPath, files or small find/replace patches (never create a copy); it snapshots first, so revert_tool undoes a bad change. validate_tool also lints the payload (ES3 for .jsx, Python syntax, installer scripts); test_tool runs Houdini, Blender and Cinema 4D tools headless. To bring in tools the user already has, call scan_folder (read-only) and then import_tools (copies into the workspace by default; nothing is installed). get_install_status tells whether a tool is installed. Use publish_tool only when the user asks to share. uninstall_tool and delete_tool remove a tool (the user confirms in the app): only call them when the user asked.' +
           workspaceNote(deps),
       })
     }

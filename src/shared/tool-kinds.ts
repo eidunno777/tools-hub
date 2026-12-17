@@ -331,6 +331,32 @@ const layers = api.getSelection();
 console.log("{name}: " + layers.length + " layer(s) selected");
 `
 
+const NUKE_GIZMO = `Group {
+ inputs 1
+ name {id}
+ label "{name}"
+ addUserKnob {20 User}
+ addUserKnob {7 mix l Mix}
+ mix 1
+}
+ Input {
+  inputs 0
+  name Input1
+ }
+ Output {
+  name Output1
+ }
+end_group
+`
+
+const NUKE_PY = `import nuke
+
+
+def run():
+    nodes = nuke.selectedNodes()
+    nuke.message("{name}: %d node(s) selected" % len(nodes))
+`
+
 const ZBRUSH_TXT = `[IButton, "{name}", "{description}",
   [Note, "{name} ran"]
 ]
@@ -738,6 +764,31 @@ const BASE_KINDS: ToolKind[] = [
     binary: true,
     howToTest: 'Drop your .tox into the folder, install, then open the Palette in TouchDesigner.',
   },
+  // ── Nuke ──
+  {
+    ...hostTool('nuke', 'Nuke', false),
+    key: 'nuke-gizmo',
+    label: 'Gizmo (.gizmo)',
+    summary: 'A .gizmo node group installed into the user ~/.nuke folder.',
+    toolType: 'host_tool',
+    manifest: { host: 'nuke', target: 'gizmos' },
+    fileName: '{id}.gizmo',
+    detection: { method: 'file_exists', relativePath: '{id}.gizmo' },
+    starter: [{ path: '{id}.gizmo', content: NUKE_GIZMO }],
+    howToTest: 'Install it, restart Nuke, then add it with Tab (search the gizmo name) in the Node Graph.',
+  },
+  {
+    ...hostTool('nuke', 'Nuke', false),
+    key: 'nuke-python',
+    label: 'Python module (.py)',
+    summary: 'A Python module installed into the user ~/.nuke folder.',
+    toolType: 'host_tool',
+    manifest: { host: 'nuke', target: 'python' },
+    fileName: '{snake}.py',
+    detection: { method: 'file_exists', relativePath: '{snake}.py' },
+    starter: [{ path: '{snake}.py', content: NUKE_PY }],
+    howToTest: 'Install it, restart Nuke, then import the module in the Script Editor (or from menu.py) and call run().',
+  },
 ]
 
 // ─── Host knowledge (for agents) ─────────────────────────────────────────────
@@ -804,6 +855,11 @@ export const HOST_KNOWLEDGE: Record<string, HostKnowledge> = {
       'A .tox is a binary component saved from TouchDesigner (right-click a COMP > Save Component .tox); do not hand-write one. Python inside a .tox runs in TouchDesigner. Put the real file in the tool folder.',
     docs: ['https://docs.derivative.ca/Palette', 'https://docs.derivative.ca/Python'],
   },
+  nuke: {
+    notes:
+      'Python 3 with the nuke module (Nuke 13+; older versions are Python 2). Tools install into the per-user ~/.nuke folder, which is already on the plugin path and sys.path: a .gizmo there shows up by name in the Tab menu, and a .py there can be imported from menu.py or init.py (this kind does not edit those files). Gizmos are text node graphs (Group { ... } ending with end_group) normally saved from Nuke via Other > Group > Export as gizmo; user knobs are declared with addUserKnob. Restart Nuke after installing. Headless runs use "nuke -t script.py".',
+    docs: ['https://learn.foundry.com/nuke/developers/latest/pythondevguide/', 'https://learn.foundry.com/nuke/content/comp_environment/configuring_nuke/plugin_installation.html'],
+  },
   figma: {
     notes:
       'A Figma plugin is manifest.json + code.js (sandboxed, no DOM, uses the figma API) + optional ui.html (iframe, talks to code.js with postMessage). Always call figma.closePlugin() or the plugin stays running. The starter manifest id is a placeholder: create a real one with Plugins > Development > New plugin. TypeScript must be compiled to code.js before it is imported.',
@@ -842,6 +898,8 @@ const KIND_NOTES: Record<string, string> = {
   'premiere-cep': 'HTML panel. Host name in CSXS/manifest.xml is "PPRO". Needs PlayerDebugMode for unsigned panels.',
   'zbrush-script': 'Plain-text ZScript (.txt). Load via ZScript > Load.',
   'touchdesigner-palette': 'Binary .tox saved from TouchDesigner. Cannot be authored as text.',
+  'nuke-gizmo': 'Text .gizmo in ~/.nuke; the file name is the node name in the Tab menu. Needs a Nuke restart (or nuke.pluginAddPath refresh) to appear.',
+  'nuke-python': 'File name is the snake_case id and is the module name, so it must be a valid identifier. Lives in ~/.nuke next to init.py/menu.py; import it from menu.py to register menus.',
 }
 
 /** Documentation links that apply to one kind rather than the whole host. */
@@ -893,6 +951,17 @@ export function kindsForHost(hostId: string): ToolKind[] {
 }
 
 /** Best-effort reverse lookup from a manifest to the kind it was built from. */
+/**
+ * What to do once the files are in place, taken from the kind's `howToTest` ("Install it, restart
+ * After Effects, then open it from the Window menu." becomes "Restart After Effects, then open it from the Window menu.").
+ * Kinds whose text describes authoring steps (drop a file, click Download) give no hint.
+ */
+export function firstUseHint(m: Pick<ToolManifest, 'toolType' | 'host' | 'target' | 'isScriptUIPanel'>): string | undefined {
+  const text = kindForManifest(m)?.howToTest
+  const rest = text?.match(/^Install it, (?:then )?(.+)$/)?.[1]
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : undefined
+}
+
 export function kindForManifest(
   m: Pick<ToolManifest, 'toolType' | 'host' | 'target' | 'isScriptUIPanel'>
 ): ToolKind | undefined {

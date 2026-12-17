@@ -9,7 +9,12 @@ interface Props {
 }
 
 const COPY: Record<ChecklistItemId, { label: string; hint: string; button?: string }> = {
-  source: { label: 'Add a shared folder', hint: 'Point Tools Hub at the folder or GitHub repo your team shares.', button: 'Add folder' },
+  source: { label: 'Add a team library', hint: 'Point Tools Hub at the folder or GitHub repo your team shares.', button: 'Add folder' },
+  bring: {
+    label: 'Bring your tools in',
+    hint: 'Add the scripts and plugins you already have. Originals are copied, never moved, unless you choose otherwise.',
+    button: 'Add tools',
+  },
   install: { label: 'Install a tool', hint: 'Click Install on any tool below.' },
   ai: { label: 'Connect an AI assistant', hint: 'Let Cursor, Claude or Codex build tools for you.', button: 'Connect' },
   create: { label: 'Create your first tool', hint: 'Describe it, then paste the prompt into your AI app.', button: 'New tool' },

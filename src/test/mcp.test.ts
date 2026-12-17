@@ -771,6 +771,81 @@ describe('tools', () => {
   })
 })
 
+describe('bring existing tools', () => {
+  const AE = 'app.beginUndoGroup("x");\n// @version 2.3.0\n'
+  const loose = (name: string): string => {
+    const dir = join(root, name)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'Alpha Tool.jsx'), AE)
+    writeFileSync(join(dir, 'Beta Tool.jsx'), AE)
+    return dir
+  }
+
+  it('scan_folder reports items and split candidates without writing anything', async () => {
+    const dir = loose('scripts')
+    const out = parse(await callTool(deps(), 'scan_folder', { path: dir }))
+    expect(out.items).toHaveLength(1)
+    expect(out.items[0].mode).toBe('package')
+    expect(out.items[0].split).toHaveLength(2)
+    expect(existsSync(join(dir, 'tool.manifest.json'))).toBe(false)
+    expect(existsSync(join(workspace, 'scripts'))).toBe(false)
+  })
+
+  it('scan_folder rejects relative and missing paths', async () => {
+    expect((await callTool(deps(), 'scan_folder', { path: 'relative/dir' })).isError).toBe(true)
+    expect((await callTool(deps(), 'scan_folder', { path: join(root, 'nope') })).isError).toBe(true)
+  })
+
+  it('import_tools copies a folder into the workspace as one package and leaves the original', async () => {
+    const dir = loose('scripts')
+    const out = parse(await callTool(deps(), 'import_tools', { paths: [dir] }))
+    expect(out.errors).toEqual([])
+    expect(out.added).toHaveLength(1)
+    expect(existsSync(join(out.added[0].toolDir, 'tool.manifest.json'))).toBe(true)
+    expect(existsSync(join(dir, 'Alpha Tool.jsx'))).toBe(true)
+    expect(existsSync(join(dir, 'tool.manifest.json'))).toBe(false)
+  })
+
+  it('import_tools in split mode makes one tool per script', async () => {
+    const dir = loose('scripts')
+    const out = parse(await callTool(deps(), 'import_tools', { paths: [dir], mode: 'split' }))
+    expect(out.added).toHaveLength(2)
+    expect(new Set(out.added.map((a: any) => a.toolId)).size).toBe(2)
+  })
+
+  it('import_tools in-place skips a folder that already has a manifest', async () => {
+    const inside = join(workspace, 'mine')
+    mkdirSync(inside)
+    writeFileSync(join(inside, 'Gamma.jsx'), AE)
+    await callTool(deps(), 'import_tools', { paths: [inside], placement: 'in-place' })
+    const again = parse(await callTool(deps(), 'import_tools', { paths: [inside], placement: 'in-place' }))
+    expect(again.added).toEqual([])
+    expect(again.skipped).toHaveLength(1)
+  })
+
+  it('import_tools in-place only works inside the workspace or a shared folder', async () => {
+    const outside = loose('outside')
+    const refused = parse(await callTool(deps(), 'import_tools', { paths: [outside], placement: 'in-place' }))
+    expect(refused.added).toEqual([])
+    expect(refused.errors[0].error).toContain('already added')
+    expect(existsSync(join(outside, 'tool.manifest.json'))).toBe(false)
+
+    const inside = join(workspace, 'mine')
+    mkdirSync(inside)
+    writeFileSync(join(inside, 'Gamma.jsx'), AE)
+    const ok = parse(await callTool(deps(), 'import_tools', { paths: [inside], placement: 'in-place' }))
+    expect(ok.errors).toEqual([])
+    expect(ok.added).toHaveLength(1)
+    expect(existsSync(join(inside, 'tool.manifest.json'))).toBe(true)
+  })
+
+  it('import_tools validates arguments', async () => {
+    expect((await callTool(deps(), 'import_tools', { paths: [] })).isError).toBe(true)
+    expect((await callTool(deps(), 'import_tools', { paths: [root], placement: 'elsewhere' })).isError).toBe(true)
+    expect((await callTool(deps(), 'import_tools', { paths: [root], mode: 'x' })).isError).toBe(true)
+  })
+})
+
 describe('bridge', () => {
   let running: RunningBridge | null = null
   afterEach(() => {

@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync, mkdirSync, rmSync } from 'fs'
-import { verifySha256 } from '../services/update-utils'
+import { ChecksumMismatchError, verifySha256 } from '../services/update-utils'
 import { extractZipSafe, isInsideDir } from '../services/safe-unzip'
 import { basename, dirname, join, resolve } from 'path'
 import { app } from 'electron'
@@ -234,6 +234,8 @@ export class GitHubReleasesSource implements ToolSourceService {
     } catch (err) {
       console.warn(`[github-source:${this.id}] fetch(${tool.id}) failed:`, err)
       rmSync(cachedPath, { recursive: true, force: true }) // never cache an unverified or partial download
+      // A wrong checksum is an answer, not a miss: trying another source or an unverified download would defeat it.
+      if (err instanceof ChecksumMismatchError) throw err
       return null
     }
   }

@@ -136,7 +136,7 @@ export interface HostSaveResult {
 /** Ids the built-in adapters and categories already use. A custom host may not reuse them. */
 export const RESERVED_HOST_IDS: readonly string[] = [
   'aftereffects', 'cinema4d', 'houdini', 'figma', 'os', 'photoshop', 'illustrator', 'blender',
-  'unreal', 'unity', 'cavalry', 'premiere', 'zbrush', 'touchdesigner', 'ae', 'c4d', 'bundle',
+  'unreal', 'unity', 'cavalry', 'premiere', 'zbrush', 'touchdesigner', 'nuke', 'ae', 'c4d', 'bundle',
 ]
 
 export const HOST_PATH_VARS = ['home', 'documents', 'appData', 'programFiles', 'installPath', 'version'] as const

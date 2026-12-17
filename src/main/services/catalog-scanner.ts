@@ -66,13 +66,13 @@ export function clearValidationErrors(): void {
 //                        up on the mirror.
 const SKIP_DIR_NAMES = new Set(['node_modules', '.git', '_archive', '_ai-context'])
 const SKIP_DIR_PREFIXES = ['dist-install']
-const MAX_SCAN_DEPTH = 2
+const MAX_SCAN_DEPTH = 3
 
 // Tool manifests live at `<toolsBase>/<ToolName>/tool.manifest.json` —
-// depth 1. Capping the scan at depth 2 (one level of recursion beyond
-// the root) keeps Drive-streamed scans fast without missing any
-// real-world layout. Pre-Phase-2 this was 5, which caused large shared folders
-// to hang on "Loading tools…" for minutes against on-demand Drive.
+// depth 1, or deeper inside plain grouping folders (`<Studio>/<App>/<Tool>`
+// is depth 3). Capping the scan at depth 3 keeps Drive-streamed scans fast
+// without missing any real-world layout. Pre-Phase-2 this was 5, which caused
+// large team libraries to hang on "Loading tools…" for minutes against on-demand Drive.
 
 /**
  * Normalize variant field names written by hand-edited manifests.

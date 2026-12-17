@@ -1,8 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron'
 import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'fs'
-import { join, basename } from 'path'
+import { join, basename, dirname } from 'path'
 import { expandPath } from './services/path-resolver'
 import { installTool } from './services/tool-installer'
+import { resolveToolSource } from './services/install-source'
 import { checkInstallStatus, checkPerVersionStatus } from './services/install-detector'
 import { getLinkedToolIds, removeLedgerEntry } from './services/install-ledger'
 import { installLocations } from './services/install-location'
@@ -20,13 +21,16 @@ import { checkForUpdate, downloadAndInstallUpdate } from './services/app-updater
 import { formatPreview, previewScripts } from './services/script-preview'
 import { allowScripts, forgetAllowedScripts, isScriptAllowed, scriptContentHash } from './services/script-allowlist'
 import { deleteToolEverywhere, uninstallEverywhere, type DeleteDeps, type DeleteTarget } from './services/tool-deleter'
-import { getPublishRecord, removePublishRecord } from './services/publish-state'
+import { getPublishRecord, removePublishRecord, type PublishRecord } from './services/publish-state'
+import { readRawManifest } from './services/tool-publisher'
+import { canRemoveShared, insideAnyRoot, resolveAuthorName, type AuthorCheck } from './services/shared-author'
 import { listSnapshots, revertTool } from './services/tool-snapshots'
 import { loadSettings, redactSettings, saveSettings } from './services/settings-store'
 import { detectCloudRoots, suggestedSharedFolder } from './services/cloud-folders'
 import { buildSource } from './sources/source-registry'
 import { getManifestValidationErrors, clearValidationErrors, findSchemaPath } from './services/catalog-scanner'
 import { registerAuthoringHandlers } from './authoring-ipc'
+import { forgetSeen, markSeen, unseenIds } from './services/workspace-seen'
 import { ensureWorkspaceAsync } from './services/workspace-files'
 import { HubConfig } from '../shared/hub.config'
 import type { Catalog, ToolManifest, CategoryInfo, DetectedApps, InstallResult } from '../shared/types'
@@ -151,55 +155,19 @@ export function watchWorkspace(): void {
   }
 }
 
-/**
- * Workspace tool ids the hub has already dealt with, persisted so a tool written while the hub was
- * closed (or just before a restart) is still picked up on the next scan instead of being swallowed
- * by the first-scan baseline. The set only grows, so a flaky scan can't make old tools look new.
- */
-function seenFile(): string {
-  return join(app.getPath('userData'), 'workspace-seen.json')
-}
-
-function readSeen(): { path: string; ids: string[] } | null {
-  try {
-    const raw = JSON.parse(readFileSync(seenFile(), 'utf-8')) as { path?: string; ids?: string[] }
-    return typeof raw.path === 'string' && Array.isArray(raw.ids) ? { path: raw.path, ids: raw.ids } : null
-  } catch {
-    return null
-  }
-}
-
-function writeSeen(path: string, ids: Iterable<string>): void {
-  try {
-    writeFileSync(seenFile(), JSON.stringify({ path, ids: [...new Set(ids)] }))
-  } catch {
-    /* worst case a tool is retried next launch */
-  }
-}
-
 const MAX_AUTO_INSTALL_TRIES = 3
 const autoInstallTries = new Map<string, number>()
 
+/** Mark workspace tools as handled so the next rescan does not auto-install them (see workspace-seen.ts). */
 function markWorkspaceToolsSeen(ids: string[]): void {
-  if (!ids.length) return
-  const path = loadSettings().workspacePath ?? ''
-  const seen = readSeen()
-  writeSeen(path, [...(seen && seen.path === path ? seen.ids : []), ...ids])
+  markSeen(app.getPath('userData'), loadSettings().workspacePath ?? '', ids)
 }
 
 /** Workspace tools never seen before. The very first scan for a workspace only records a baseline. */
 function newWorkspaceToolIds(tools: ToolManifest[]): string[] {
-  const path = loadSettings().workspacePath ?? ''
   const ids = tools.filter((t) => t._sourceType === 'workspace').map((t) => t.id)
-  const seen = readSeen()
-  if (!seen || seen.path !== path) {
-    writeSeen(path, ids)
-    return []
-  }
-  const known = new Set(seen.ids)
-  return ids.filter((id) => !known.has(id))
-}
-const FOCUS_RESCAN_MIN_MS = 30_000
+  return unseenIds(app.getPath('userData'), loadSettings().workspacePath ?? '', ids)
+}const FOCUS_RESCAN_MIN_MS = 30_000
 let rescanTimer: ReturnType<typeof setInterval> | null = null
 
 // ─── Disk cache ───────────────────────────────────────────────────────────────
@@ -614,8 +582,7 @@ export function registerIpcHandlers(): void {
       removeLedgerEntry(toolId)
       removePublishRecord(userData, toolId)
       forgetAllowedScripts(userData, toolId)
-      const seen = readSeen()
-      if (seen) writeSeen(seen.path, seen.ids.filter((id) => id !== toolId))
+      forgetSeen(userData, toolId)
     },
   })
 
@@ -645,25 +612,38 @@ export function registerIpcHandlers(): void {
     const targets = installedTargets(tool, apps, cat)
     const where = installLocations(tool, apps)
     const publish = opts.deleteFolder ? getPublishRecord(app.getPath('userData'), toolId) : undefined
+    const published = publish && existsSync(publish.targetPath) ? publish : undefined
+    // Removing the shared copy is a separate, author-only choice, and never something an AI can trigger.
+    const sharedCheck = published && !opts.byAi ? checkSharedRemoval(published.targetPath, published) : undefined
+    const offerShared = !!sharedCheck?.ok
+    const trashName = process.platform === 'win32' ? 'Recycle Bin' : 'Trash'
     const lines = [
       targets.length ? `Uninstalls from:\n${(where.length ? where.map((l) => `  ${l.path}`) : targets.map((t) => `  ${t.label}`)).join('\n')}` : 'It is not installed in any app.',
-      ...(opts.deleteFolder ? [`\nMoves this folder to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}:\n  ${tool._toolDir}`] : []),
-      ...(publish && existsSync(publish.targetPath) ? [`\nA published copy exists at ${publish.targetPath}. It is left alone, so teammates keep it.`] : []),
+      ...(opts.deleteFolder ? [`\nMoves this folder to the ${trashName}:\n  ${tool._toolDir}`] : []),
+      ...(published
+        ? [
+            offerShared
+              ? `\nA published copy exists at ${published.targetPath}. "Delete" leaves it for teammates (it will keep showing in Tools Hub). "Delete + remove shared copy" also moves it to the ${trashName} for everyone.`
+              : `\nA published copy exists at ${published.targetPath}. It is left alone, so teammates keep it.${sharedCheck && !sharedCheck.ok && sharedCheck.reason ? ' ' + sharedCheck.reason : ''}`,
+          ]
+        : []),
     ]
     const win = opts.win ?? BrowserWindow.getAllWindows()[0] ?? null
     win?.show()
     const verb = opts.deleteFolder ? 'Delete' : 'Uninstall'
+    const buttons = offerShared ? [verb, `${verb} + remove shared copy`, 'Cancel'] : [verb, 'Cancel']
     const box: Electron.MessageBoxOptions = {
       type: 'warning',
-      buttons: [verb, 'Cancel'],
-      defaultId: 1,
-      cancelId: 1,
+      buttons,
+      defaultId: buttons.length - 1,
+      cancelId: buttons.length - 1,
       title: opts.byAi ? `${verb} requested by an AI assistant` : `${verb} tool`,
       message: `${opts.byAi ? 'An AI assistant wants to ' + verb.toLowerCase() : verb} "${tool.name}"${opts.byAi ? '' : '?'}`,
       detail: lines.join('\n'),
     }
     const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box)
-    if (response !== 0) return { ok: false, message: `The user declined to ${verb.toLowerCase()} the tool.`, uninstalledFrom: [], cancelled: true }
+    if (response >= buttons.length - 1) return { ok: false, message: `The user declined to ${verb.toLowerCase()} the tool.`, uninstalledFrom: [], cancelled: true }
+    const alsoRemoveShared = offerShared && response === 1
 
     const deps = ownDeleteDeps()
     if (!opts.deleteFolder) {
@@ -674,9 +654,78 @@ export function registerIpcHandlers(): void {
       return { ok: r.ok, message, uninstalledFrom: r.uninstalled }
     }
     const out = await deleteToolEverywhere(tool, tool._toolDir ?? null, targets, deps)
-    const message = out.ok ? `Deleted "${tool.name}". The folder is in the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}.` : (out.error ?? 'Delete failed.')
+    let message = out.ok ? `Deleted "${tool.name}". The folder is in the ${trashName}.` : (out.error ?? 'Delete failed.')
+    if (out.ok && alsoRemoveShared && published) {
+      try {
+        await shell.trashItem(published.targetPath)
+        message = `Deleted "${tool.name}" and removed the shared copy. Both are in the ${trashName}.`
+      } catch (err) {
+        message = `Deleted "${tool.name}", but the shared copy could not be removed: ${(err as Error).message}`
+      }
+    }
     await finishToolChange(win, message, tool.name)
+    if (!out.ok && out.uninstalled.length > 0 && !out.folderTrashed && tool._toolDir) {
+      const failBox: Electron.MessageBoxOptions = {
+        type: 'error',
+        buttons: ['Show folder', 'Close'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Folder not deleted',
+        message: `"${tool.name}" was uninstalled, but its folder is still in My Tools.`,
+        detail: `${out.error ?? ''}\n\n${tool._toolDir}\n\nClose any app that has these files open (After Effects keeps CEP panels locked while running), then delete it again.`,
+      }
+      const r = win ? await dialog.showMessageBox(win, failBox) : await dialog.showMessageBox(failBox)
+      if (r.response === 0) void shell.openPath(dirname(tool._toolDir))
+    }
     return { ok: out.ok, message, uninstalledFrom: out.uninstalled }
+  }
+
+  /** Author gate + location safety for removing a published copy. */
+  function checkSharedRemoval(dir: string, record?: PublishRecord): AuthorCheck {
+    const s = loadSettings()
+    const roots = s.sources.filter((x) => x.type === 'folder' && x.path).map((x) => x.path as string)
+    if (!insideAnyRoot(dir, roots)) return { ok: false, reason: 'That copy is not inside one of your team libraries.' }
+    const manifest = readRawManifest(dir)
+    if (!manifest) return { ok: false, reason: 'The shared copy has no readable manifest.' }
+    return canRemoveShared(manifest as { publishedBy?: string; author?: string }, resolveAuthorName(s.authorName), record, dir)
+  }
+
+  /** Remove a tool that lives only in a team library: uninstall it here, then move its folder to the Trash. */
+  async function removeSharedFlow(
+    toolId: string,
+    win?: BrowserWindow | null
+  ): Promise<{ ok: boolean; message: string; cancelled?: boolean }> {
+    const cat = loadCatalog()
+    const tool = cat.tools.find((t) => t.id === toolId)
+    if (!tool || tool._sourceType !== 'folder' || !tool._toolDir) {
+      return { ok: false, message: 'That tool is not in a team library.' }
+    }
+    const check = checkSharedRemoval(tool._toolDir, getPublishRecord(app.getPath('userData'), toolId))
+    if (!check.ok) return { ok: false, message: check.reason ?? 'You cannot remove this tool.' }
+
+    const trashName = process.platform === 'win32' ? 'Recycle Bin' : 'Trash'
+    const targets = installedTargets(tool, await ensureDetectedApps(), cat)
+    const owner = win ?? BrowserWindow.getAllWindows()[0] ?? null
+    owner?.show()
+    const box: Electron.MessageBoxOptions = {
+      type: 'warning',
+      buttons: ['Remove from team library', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Remove shared tool',
+      message: `Remove "${tool.name}" from the team library?`,
+      detail: [
+        `Moves this folder to the ${trashName}:\n  ${tool._toolDir}`,
+        '\nEveryone using this team library loses the tool once it syncs, and it is uninstalled from this computer.',
+      ].join('\n'),
+    }
+    const { response } = owner ? await dialog.showMessageBox(owner, box) : await dialog.showMessageBox(box)
+    if (response !== 0) return { ok: false, message: 'Cancelled.', cancelled: true }
+
+    const out = await deleteToolEverywhere(tool, tool._toolDir, targets, ownDeleteDeps())
+    const message = out.ok ? `Removed "${tool.name}" from the team library. It is in the ${trashName}.` : (out.error ?? 'Remove failed.')
+    await finishToolChange(owner, message, tool.name)
+    return { ok: out.ok, message }
   }
 
   async function performInstallNow(window: BrowserWindow, toolId: string, appPath?: string, userInitiated = false): Promise<InstallResult> {
@@ -697,15 +746,9 @@ export function registerIpcHandlers(): void {
     // carries toolsBasePath, so the old lookup can't find anything.
     const configs = loadSettings().sources.filter((s) => s.enabled)
     const candidates = configs.map(buildSource).filter(Boolean) as import('./sources/types').ToolSourceService[]
-    const ordered = [
-      ...candidates.filter((s) => s.id === tool._sourceId),
-      ...candidates.filter((s) => s.id !== tool._sourceId)
-    ]
-    let resolvedSource: string | null = null
-    for (const src of ordered) {
-      resolvedSource = await src.fetch(tool)
-      if (resolvedSource) break
-    }
+    const resolved = await resolveToolSource(tool, candidates)
+    if (!resolved.ok) return { success: false, error: resolved.error }
+    const resolvedSource = resolved.path
 
     // Anything that runs scripts needs a yes: always for untrusted sources, and for unattended installs
     // (auto-install, an AI's dev_install) even from the workspace, unless approved for this exact content.
@@ -804,6 +847,21 @@ export function registerIpcHandlers(): void {
         }
       )
     }
+    if (tool._sourceType === 'folder' && tool._toolDir) {
+      const check = checkSharedRemoval(tool._toolDir, getPublishRecord(app.getPath('userData'), toolId))
+      const win = BrowserWindow.fromWebContents(event.sender)
+      items.push(
+        { type: 'separator' },
+        {
+          label: 'Remove from Team Library...',
+          click: () => {
+            // Clickable even for non-authors so they see why it is refused.
+            if (check.ok) void removeSharedFlow(toolId, win)
+            else void dialog.showMessageBox(win ?? BrowserWindow.getAllWindows()[0], { type: 'info', message: 'Only the author can remove this tool', detail: check.reason })
+          },
+        }
+      )
+    }
     Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
   })
 
@@ -845,6 +903,7 @@ export function registerIpcHandlers(): void {
         defaultPublishTarget: undefined,
         intent: undefined,
         checklistDismissed: undefined,
+        importedOnce: undefined,
       })
     const affectsCatalog = strip(redactSettings(loadSettings())) !== strip(settings)
     saveSettings(settings)
@@ -902,6 +961,7 @@ export function registerIpcHandlers(): void {
       return performInstall(win, toolId, appPath)
     },
     relinkIfInstalled,
+    markSeen: markWorkspaceToolsSeen,
     removeTool: (toolId, deleteFolder) => removeToolFlow(toolId, { deleteFolder, byAi: true }),
     rescan: async () => {
       // Wait out any scan already running so the fresh result isn't clobbered.

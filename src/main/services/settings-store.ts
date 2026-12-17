@@ -139,6 +139,7 @@ export function loadSettings(): HubSettings {
     authorName: parsed.authorName,
     intent: parsed.intent,
     checklistDismissed: parsed.checklistDismissed,
+    importedOnce: parsed.importedOnce,
   }
   if (needsMigration) {
     settings.sources = settings.sources.map((x) => (x.githubTokenInsecure ? { ...x, githubTokenInsecure: undefined } : x))

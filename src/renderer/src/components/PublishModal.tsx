@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import type { ToolManifest } from '../../../shared/types'
 import type { BumpKind } from '../../../shared/authoring-types'
 import { bumpSemver } from '../../../shared/semver'
-import type { HubSettings, ToolSource } from '../../../shared/settings-types'
+import { isShareTarget, type HubSettings, type ToolSource } from '../../../shared/settings-types'
 import { useAuthoring } from '../hooks/authoring-context'
 
 interface Props {
@@ -29,7 +29,7 @@ export function PublishModal({ tool, onClose }: Props) {
   const [settings, setSettings] = useState<HubSettings | null>(null)
   const { refreshSources } = useAuthoring()
 
-  const folders = (settings?.sources ?? []).filter((s) => s.type === 'folder' && s.enabled && s.path)
+  const folders = (settings?.sources ?? []).filter((s) => isShareTarget(s, settings?.defaultPublishTarget))
   const target = folders.find((s) => s.id === settings?.defaultPublishTarget) ?? folders[0]
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export function PublishModal({ tool, onClose }: Props) {
     try {
       const res = await window.api.pullTool(tool.id)
       if (res.ok) {
-        toast.success(`Pulled v${res.version} into your workspace`)
+        toast.success(`Pulled v${res.version} into My Tools`)
         onClose()
       } else {
         setError({ code: res.code, message: res.error })
@@ -85,10 +85,11 @@ export function PublishModal({ tool, onClose }: Props) {
       label,
       enabled: true,
       trust: 'untrusted',
+      origin: 'user',
     }
     const saved = await window.api.setSettings({
       ...settings,
-      sources: existing ? settings.sources.map((s) => (s.id === existing.id ? { ...s, enabled: true } : s)) : [...settings.sources, source],
+      sources: existing ? settings.sources.map((s) => (s.id === existing.id ? { ...s, enabled: true, origin: 'user' as const } : s)) : [...settings.sources, source],
       defaultPublishTarget: source.id,
     })
     setSettings(saved)
@@ -131,17 +132,17 @@ export function PublishModal({ tool, onClose }: Props) {
           {settings && !target && (
             <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-4 py-4 text-center">
               <Users size={18} className="mx-auto mb-2 text-white/30" />
-              <p className="text-xs font-medium text-white/80">No shared folder yet</p>
+              <p className="text-xs font-medium text-white/80">No team library yet</p>
               <p className="text-[11px] text-white/40 mt-1 text-balance">
                 Publishing copies this tool into a folder other people (or your other computers) can see, like a Drive,
-                Dropbox or OneDrive folder. Your tool already works from your workspace without it.
+                Dropbox or OneDrive folder. Your tool already works from My Tools without it.
               </p>
               <button
                 onClick={addSharedFolder}
                 className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/20 border border-blue-500/30 text-xs text-blue-300 hover:bg-blue-500/30"
               >
                 <FolderOpen size={12} />
-                Choose shared folder…
+                Choose team library folder…
               </button>
             </div>
           )}
@@ -200,7 +201,7 @@ export function PublishModal({ tool, onClose }: Props) {
           {diff && (
             <div className="rounded-lg bg-white/[0.04] border border-white/[0.06] px-3 py-2 text-[11px] text-white/50">
               {!diff.published ? (
-                <p>First publish: all files will be copied to the shared folder.</p>
+                <p>First publish: all files will be copied to the team library.</p>
               ) : changes === 0 ? (
                 <p>No file changes since the last publish.</p>
               ) : (
@@ -228,11 +229,13 @@ export function PublishModal({ tool, onClose }: Props) {
                   {d}
                 </p>
               ))}
-              {error.code === 'newer_remote' && (
+              {(error.code === 'newer_remote' || error.code === 'other_author') && (
                 <div className="flex gap-2 mt-2">
-                  <button onClick={pull} className="text-xs px-2 py-1 rounded bg-white/10 text-white/80 hover:bg-white/20">
-                    Pull into workspace
-                  </button>
+                  {error.code === 'newer_remote' && (
+                    <button onClick={pull} className="text-xs px-2 py-1 rounded bg-white/10 text-white/80 hover:bg-white/20">
+                      Pull into My Tools
+                    </button>
+                  )}
                   <button onClick={() => publish(true)} className="text-xs px-2 py-1 rounded bg-red-500/20 text-red-200 hover:bg-red-500/30">
                     Publish anyway
                   </button>

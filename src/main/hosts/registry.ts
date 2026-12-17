@@ -13,6 +13,7 @@ import { CavalryAdapter } from './cavalry'
 import { PremiereAdapter } from './premiere'
 import { ZBrushAdapter } from './zbrush'
 import { TouchDesignerAdapter } from './touchdesigner'
+import { NukeAdapter } from './nuke'
 import { basename, isAbsolute } from 'path'
 import type { AppVersion, ToolManifest, ToolType } from '../../shared/types'
 
@@ -32,6 +33,7 @@ const ADAPTERS: HostAdapter[] = [
   PremiereAdapter,
   ZBrushAdapter,
   TouchDesignerAdapter,
+  NukeAdapter,
   OsAdapter,
 ]
 

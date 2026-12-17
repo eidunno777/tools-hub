@@ -18,6 +18,8 @@ export interface PublishRecord {
   /** Absolute path of the published copy. */
   targetPath: string
   publishedAt: string
+  /** Set only by Publish on this machine (not by pulling or adopting a copy). Proves authorship for removal. */
+  publishedHere?: boolean
 }
 
 type PublishState = Record<string, PublishRecord>

@@ -3,6 +3,7 @@ import type { ToolState, DetectedApps, AppVersion, InstallStatus } from '../../.
 import { nodeSatisfies } from '../../../shared/node-version'
 import { appVersionsFor, appDisplayName } from '../../../shared/app-versions'
 import { HubConfig } from '../../../shared/hub.config'
+import { firstUseHint } from '../../../shared/tool-kinds'
 import { DraftBadge, EditButton, PublishButton, SourceChip } from './ToolAuthoringBar'
 
 const RELEASES_URL = `https://github.com/${HubConfig.releasesRepo}/releases/latest`
@@ -167,6 +168,8 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
     onInstall(tool.id, appPath)
   }
 
+  const hint = firstUseHint(tool)
+
   const handleUninstall = (appPath?: string) => {
     onUninstall(tool.id, appPath)
   }
@@ -230,7 +233,7 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
           ) : installStatus === 'installed' ? (
             <span className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400">
               <Check size={10} />
-              <span>Installed</span>
+              <span>{isFigmaLocal ? 'Files copied' : 'Installed'}</span>
               <span className="hidden group-hover:inline text-emerald-500/30">|</span>
               <button
                 onClick={() => handleUninstall()}
@@ -300,9 +303,11 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
                 <FolderOpen size={10} />
                 <span>Open Manifest</span>
               </button>
-              <span className="text-[11px] text-white/30">Figma: Plugins &gt; Development &gt; Import plugin from manifest…</span>
+              <span className="text-[11px] text-amber-300/70">Manual step needed in Figma: Plugins &gt; Development &gt; Import plugin from manifest…</span>
             </div>
           )}
+
+          {!isFigma && installStatus === 'installed' && hint && <p className="mt-2 text-[11px] text-white/35">Next: {hint}</p>}
         </div>
       </div>
     )
@@ -365,6 +370,10 @@ export function ToolCard({ toolState, detectedApps, categoryColor, appVersion, o
               />
             ))}
           </div>
+
+          {hint && appVersions.some((v) => versionStatus[v.path] === 'installed') && (
+            <p className="mt-2 text-[11px] text-white/35">Next: {hint}</p>
+          )}
 
           {/* Bulk actions */}
           {appVersions.length > 1 && someNeedAction && (

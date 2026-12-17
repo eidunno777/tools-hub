@@ -15,9 +15,19 @@ import type {
   UnmanagedItem,
   GenerateRequest,
   GenerateAllResponse,
+  GenerateAllModes,
+  ImportBatchRequest,
+  ImportBatchResponse,
+  InPlaceCheck,
+  ImportMode,
+  PlanGenerateAllResponse,
+  SuggestedToolFolder,
   RepairResponse,
   UpdateToolRequest,
   UpdateToolResponse,
+  BeginEditResponse,
+  EditChangesResponse,
+  UndoEditResponse,
   EditContextResponse,
   McpClientId,
   McpClientStatus,
@@ -117,6 +127,9 @@ const api = {
   getEditContext: (toolId: string): Promise<EditContextResponse> => ipcRenderer.invoke('get-edit-context', toolId),
   makeEditableCopy: (toolId: string): Promise<EditContextResponse> => ipcRenderer.invoke('make-editable-copy', toolId),
   updateToolFiles: (req: UpdateToolRequest): Promise<UpdateToolResponse> => ipcRenderer.invoke('update-tool-files', req),
+  beginEdit: (toolId: string): Promise<BeginEditResponse> => ipcRenderer.invoke('begin-edit', toolId),
+  getEditChanges: (toolId: string, snapshotId: string): Promise<EditChangesResponse> => ipcRenderer.invoke('get-edit-changes', toolId, snapshotId),
+  undoEdit: (toolId: string, snapshotId?: string): Promise<UndoEditResponse> => ipcRenderer.invoke('undo-edit', toolId, snapshotId),
   /** The right-click menu asked to edit a tool. */
   onEditTool: (callback: (toolId: string) => void) => {
     const handler = (_event: unknown, toolId: string) => callback(toolId)
@@ -129,13 +142,17 @@ const api = {
   // ─── Bring your own tools ──────────────────────────────────────────────────
   /** Absolute path of a dropped File (File.path was removed in Electron 32). */
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
-  analyzeImport: (paths: string[], forceKindKey?: string): Promise<AnalyzeImportResponse> =>
-    ipcRenderer.invoke('analyze-import', paths, forceKindKey),
+  analyzeImport: (paths: string[], forceKindKey?: string, mode?: ImportMode): Promise<AnalyzeImportResponse> =>
+    ipcRenderer.invoke('analyze-import', paths, forceKindKey, mode),
+  importBatch: (req: ImportBatchRequest): Promise<ImportBatchResponse> => ipcRenderer.invoke('import-batch', req),
+  planGenerateAll: (modes?: GenerateAllModes): Promise<PlanGenerateAllResponse> => ipcRenderer.invoke('plan-generate-all', modes),
+  checkInPlace: (paths: string[]): Promise<InPlaceCheck[]> => ipcRenderer.invoke('check-in-place', paths),
+  getSuggestedToolFolders: (): Promise<SuggestedToolFolder[]> => ipcRenderer.invoke('get-suggested-tool-folders'),
   pickImportPaths: (mode: 'files' | 'folder'): Promise<string[]> => ipcRenderer.invoke('pick-import-paths', mode),
   importTool: (req: ImportRequest): Promise<ImportResponse> => ipcRenderer.invoke('import-tool', req),
   getUnmanaged: (): Promise<UnmanagedItem[]> => ipcRenderer.invoke('get-unmanaged'),
   generateManifest: (req: GenerateRequest): Promise<ImportResponse> => ipcRenderer.invoke('generate-manifest', req),
-  generateAllManifests: (): Promise<GenerateAllResponse> => ipcRenderer.invoke('generate-all-manifests'),
+  generateAllManifests: (modes?: GenerateAllModes): Promise<GenerateAllResponse> => ipcRenderer.invoke('generate-all-manifests', modes),
   ignoreUnmanaged: (path: string): Promise<ApiResult<{ pattern: string }>> => ipcRenderer.invoke('ignore-unmanaged', path),
   repairManifest: (manifestPath: string): Promise<RepairResponse> => ipcRenderer.invoke('repair-manifest', manifestPath),
   getMcpStatus: (): Promise<McpClientStatus[]> => ipcRenderer.invoke('get-mcp-status'),

@@ -5,9 +5,9 @@
  * HostAdapter (detect + resolveTarget) and a set of ToolKinds (one per target),
  * which plug into the same registry the built-in hosts use.
  *
- * Sources, in priority order: workspace `hosts/`, trusted shared folders'
+ * Sources, in priority order: workspace `hosts/`, trusted team libraries'
  * `hosts/`, then the personal `<userData>/hosts/`. A host defines where files
- * get written, so hosts from untrusted shared folders are skipped.
+ * get written, so hosts from untrusted team libraries are skipped.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { isAbsolute, join, normalize, resolve, sep } from 'path'

@@ -20,6 +20,7 @@ import {
 import { copyToolDir, hashToolDir, listToolFiles, normalizeLineEndings } from './tool-files'
 import { getPublishRecord, savePublishRecord } from './publish-state'
 import { validateManifest } from './catalog-scanner'
+import { sameAuthor, sharedCopyAuthor } from './shared-author'
 
 /**
  * Tool authoring: create from a template, validate, publish to a shared
@@ -263,7 +264,7 @@ export interface PublishOk {
   autofilled: string[]
 }
 
-/** Subfolder of the shared folder a tool belongs in, following its existing layout (Ae, C4D, OS, ...). */
+/** Subfolder of the team library a tool belongs in, following its existing layout (Ae, C4D, OS, ...). */
 export function categoryFolder(targetDir: string, category: unknown): string {
   const cat = typeof category === 'string' ? category.trim() : ''
   if (!cat || cat.startsWith('.') || /[\\/:*?"<>|]/.test(cat)) return targetDir
@@ -302,7 +303,7 @@ function acquireLock(lockPath: string): string | null {
     })
     return null
   } catch (err) {
-    return `Could not lock the shared folder: ${(err as Error).message}`
+    return `Could not lock the team library: ${(err as Error).message}`
   }
 }
 
@@ -325,7 +326,7 @@ export function publishTool(ctx: AuthoringContext, opts: PublishOptions): Result
   const raw = readRawManifest(toolDir)
   if (!raw) return fail('no_manifest', `${MANIFEST_FILE} is missing or not valid JSON.`)
   if (!existsSync(targetDir)) {
-    return fail('target_missing', `The shared folder is not available: ${targetDir}`)
+    return fail('target_missing', `The team library is not available: ${targetDir}`)
   }
   const toolId = String(raw.id ?? '')
   const folder = basename(toolDir)
@@ -343,13 +344,18 @@ export function publishTool(ctx: AuthoringContext, opts: PublishOptions): Result
   if (existing) {
     const theirs = readRawManifest(existing)
     if (theirs && theirs.id && theirs.id !== toolId) {
-      return fail('id_clash', `"${folder}" in the shared folder is a different tool (id "${String(theirs.id)}").`)
+      return fail('id_clash', `"${folder}" in the team library is a different tool (id "${String(theirs.id)}").`)
     }
     if (theirs && typeof theirs.version === 'string' && compareSemver(theirs.version, currentVersion) > 0 && !opts.force) {
       return fail(
         'newer_remote',
         `The shared copy is version ${theirs.version}, newer than yours (${currentVersion}). Pull it into your workspace first.`
       )
+    }
+    // Overwriting someone else's published tool (e.g. after editing a copy of it) must be deliberate.
+    const owner = theirs ? sharedCopyAuthor(theirs) : ''
+    if (owner && !sameAuthor(owner, ctx.authorName) && !record?.publishedHere && !opts.force) {
+      return fail('other_author', `The shared copy was published by "${owner}", not you ("${ctx.authorName}"). Publishing replaces their version.`)
     }
   }
 
@@ -384,6 +390,7 @@ export function publishTool(ctx: AuthoringContext, opts: PublishOptions): Result
       targetSourceId,
       targetPath: dest,
       publishedAt: String(next.publishedAt),
+      publishedHere: true,
     })
     return {
       ok: true,

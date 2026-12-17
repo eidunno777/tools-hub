@@ -61,8 +61,8 @@ Required fields: \`id\`, \`name\`, \`description\`, \`category\`, \`toolType\`, 
 
 - \`id\`: lowercase kebab-case (\`my-tool\`). Stable forever; changing it loses install history.
 - \`version\`: semver \`1.2.3\`.
-- \`downloadUrl\`: always \`""\` for tools in a workspace or shared folder.
-- \`category\`: the host's short id (\`ae\`, \`c4d\`, \`houdini\`, \`figma\`, \`os\`, \`photoshop\`, \`illustrator\`, \`blender\`, \`unreal\`, \`unity\`, \`cavalry\`, \`premiere\`, \`zbrush\`, \`touchdesigner\`, or the id of a custom host from \`hosts/*.json\`).
+- \`downloadUrl\`: always \`""\` for tools in a workspace or team library.
+- \`category\`: the host's short id (\`ae\`, \`c4d\`, \`houdini\`, \`figma\`, \`os\`, \`photoshop\`, \`illustrator\`, \`blender\`, \`unreal\`, \`unity\`, \`cavalry\`, \`premiere\`, \`zbrush\`, \`touchdesigner\`, \`nuke\`, or the id of a custom host from \`hosts/*.json\`).
 - \`icon\`: a lucide icon name, for example \`wand-sparkles\`, \`box\`, \`film\`.
 - \`installDetection.relativePath\` is relative to the host's install folder, not to the tool folder. For single-file tools it equals \`fileName\`.
 - Unknown top-level fields are rejected. Comments are allowed only as keys starting with \`//\`.
@@ -74,7 +74,7 @@ const WORKFLOW_RULES = `## Workflow
 1. One folder per tool directly inside the workspace: \`<Workspace>/<Tool Name>/\`. The folder holds \`tool.manifest.json\` and the tool's files.
 2. Pick the matching kind from the table. Copy its manifest fields exactly. Do not invent \`toolType\` values.
 3. Validate the manifest against \`tool.manifest.schema.json\` (in the workspace root) when you can.
-4. Testing: if the Tools Hub MCP server is connected, call \`dev_install\` after \`validate_tool\` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a shared folder to share with; many users work alone and never publish.
+4. Testing: if the Tools Hub MCP server is connected, call \`dev_install\` after \`validate_tool\` so the tool is live-linked into the host app (edits then show up without reinstalling). Without MCP, just leave the finished tool in the workspace: Tools Hub notices new tools and installs them itself (the user may see a Windows admin prompt), so do not tell the user to click Install. Publishing only matters if the user has a team library to share with; many users work alone and never publish.
 5. Do not bump \`version\` by hand. Publish bumps it. Only change it if the user asks.
 6. Never edit other tools' folders, \`_examples/\`, or files outside the tool you were asked about.
 7. Never put secrets, \`node_modules/\`, \`.git/\` or build output in a tool folder. Publish skips them, but keep them out anyway.
@@ -90,6 +90,16 @@ When the user asks to change a tool that already exists, do not create a new one
 4. Leave other tools alone. Do not bump \`version\`; Publish does that. Never call \`delete_tool\` or \`uninstall_tool\` unless the user asked to remove the tool.
 5. If you cannot write files, reply with the complete contents of each changed file (named exactly as in the tool folder) or a .zip with the same layout. The user drops it onto ${HubConfig.productName}, which updates the tool in place. Files you leave out stay as they are.
 6. Finish with one line on what to try in the app.`
+
+const IMPORT_RULES = `## Bringing in tools the user already has
+
+When the user points at a folder of scripts or plugins they already own, do not rebuild them. With MCP:
+
+1. \`scan_folder\` (read-only) lists what ${HubConfig.productName} sees: one entry per tool with its kind, confidence and whether it already has a manifest. A folder of 2+ loose scripts is one package, with \`split\` listing the scripts it could become separately.
+2. Ask the user only when it matters: one package or one tool per script, and whether to copy or keep the files where they are.
+3. \`import_tools\` with \`paths\`. \`placement: "copy"\` (default) copies into the workspace and never touches the originals. \`placement: "in-place"\` writes manifests where the files are, but only inside the workspace or a team library the user already added (loose files move into their own folder). \`mode: "split"\` makes one tool per script. Pass \`kindKey\` only for items that cannot be recognised (this turns the split offer off).
+4. Nothing is installed by importing. If a copy of the script already sits in the host app, tell the user before \`dev_install\`, which replaces it with a live link.
+5. Without MCP, tell the user to drop the folder onto ${HubConfig.productName} (or use Add existing tools).`
 
 const HOST_RULES = `## Adding a host app
 
@@ -128,6 +138,8 @@ ${WORKFLOW_RULES}
 ${MANIFEST_RULES}
 
 ${EDITING_RULES}
+
+${IMPORT_RULES}
 
 ${HOST_RULES}
 
@@ -238,7 +250,7 @@ export const CLAUDE_MD = `@AGENTS.md\n`
 export function buildSkillMd(): string {
   return `---
 name: new-hub-tool
-description: Create or edit a Tools Hub tool, or add a new host app (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Figma, OS scripts) inside this workspace. Use when the user asks for a new tool, script, plugin, panel, preset or add-on.
+description: Create or edit a Tools Hub tool, or add a new host app (After Effects, Cinema 4D, Houdini, Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Nuke, Figma, OS scripts) inside this workspace. Use when the user asks for a new tool, script, plugin, panel, preset or add-on.
 ---
 
 # New Tools Hub tool
@@ -256,6 +268,10 @@ If the Tools Hub MCP server is connected, prefer its \`create_tool\`, \`validate
 ## Editing an existing tool
 
 If the user wants to change a tool that already exists, do not create a new one. Follow "Editing an existing tool" in \`AGENTS.md\`: edit the tool's folder in place and keep its \`id\`, folder name and \`version\`. With MCP, use \`get_tool\` then \`update_tool\`.
+
+## Bringing in existing tools
+
+If the user already has the scripts or plugins, do not rebuild them. Follow "Bringing in tools the user already has" in \`AGENTS.md\`: \`scan_folder\`, then \`import_tools\`.
 `
 }
 

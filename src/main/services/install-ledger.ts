@@ -43,6 +43,11 @@ export interface LedgerEntry {
   contentHash?: string
   /** Installed as a live link to a workspace tool (dev install), not a copy. */
   linked?: boolean
+  /**
+   * `files` lists only what the hub itself wrote (what the source ships). Entries without it come from
+   * older versions, which also recorded files found on disk, so their list can include the artist's own files.
+   */
+  exact?: boolean
   installedAt: string
   updatedAt?: string
 }

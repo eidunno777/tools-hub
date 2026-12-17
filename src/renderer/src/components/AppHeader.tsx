@@ -103,7 +103,7 @@ export function AppHeader({
           <button
             onClick={() => setMenuOpen((v) => !v)}
             className="p-2 rounded-lg bg-blue-500/15 border border-blue-500/25 text-blue-300 hover:bg-blue-500/25 transition-colors"
-            title="Add or create a tool"
+            title="Create a tool or add existing ones"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
           >
@@ -128,7 +128,7 @@ export function AppHeader({
                 }}
                 className="w-full flex items-center gap-2 px-3 py-2 text-xs text-white/70 hover:bg-white/10"
               >
-                <FolderOpen size={13} /> Add folder…
+                <FolderOpen size={13} /> Add existing tools…
               </button>
               <button
                 onClick={() => {
@@ -139,7 +139,7 @@ export function AppHeader({
               >
                 <FileArchive size={13} /> Add files or zip…
               </button>
-              <p className="px-3 pt-1.5 pb-1 text-[10px] text-white/30">Or drag &amp; drop onto Tools Hub UI</p>
+              <p className="px-3 pt-1.5 pb-1 text-[10px] text-white/30">Pick a folder of scripts, or drag &amp; drop anything onto Tools Hub</p>
             </div>
           )}
         </div>

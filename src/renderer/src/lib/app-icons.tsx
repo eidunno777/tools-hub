@@ -57,7 +57,8 @@ const INITIALS: Record<string, string> = {
   unity: 'Un',
   cavalry: 'Cv',
   zbrush: 'Zb',
-  touchdesigner: 'TD'
+  touchdesigner: 'TD',
+  nuke: 'Nk'
 }
 
 /** Overrides for categories that would otherwise fall back to the neutral grey. */
@@ -70,7 +71,8 @@ const BRAND_COLORS: Record<string, string> = {
   unity: '#DDDDDD',
   cavalry: '#F25C54',
   zbrush: '#E5E5E5',
-  touchdesigner: '#F5C518'
+  touchdesigner: '#F5C518',
+  nuke: '#FFC20E'
 }
 
 const NEUTRAL = '#888888'

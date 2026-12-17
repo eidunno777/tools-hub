@@ -110,6 +110,51 @@ describe('inferTool: manifest fields', () => {
   })
 })
 
+describe('inferTool: packageAll', () => {
+  const AE = 'app.beginUndoGroup("x")'
+
+  it('ships every script of the kind through files, dropping the single fileName', () => {
+    const r = infer('Studio Pack', { 'a.jsx': AE, 'b.jsx': AE, 'lib/c.jsx': AE }, { packageAll: true })
+    expect(r.kindKey).toBe('ae-script')
+    expect(r.manifest.files).toEqual([
+      { source: 'a.jsx', destination: 'a.jsx' },
+      { source: 'b.jsx', destination: 'b.jsx' },
+      { source: 'lib/c.jsx', destination: 'lib/c.jsx' },
+    ])
+    expect(r.manifest.fileName).toBeUndefined()
+    expect(r.manifest.installDetection?.relativePath).toBe('a.jsx')
+    expect(validateManifest(r.manifest)).toEqual([])
+  })
+
+  it('stays a single-file tool with one script, or without the flag', () => {
+    expect(infer('x', { 'a.jsx': AE }, { packageAll: true }).manifest.files).toBeUndefined()
+    const r = infer('x', { 'a.jsx': AE, 'b.jsx': AE })
+    expect(r.manifest.files).toBeUndefined()
+    expect(r.manifest.fileName).toBe('a.jsx')
+  })
+
+  it('leaves scripts of another app out and says so', () => {
+    const r = infer('x', { 'a.jsx': AE, 'b.jsx': AE, 'ps.jsx': '#target photoshop' }, { packageAll: true })
+    expect(r.manifest.files?.map((f) => f.source)).toEqual(['a.jsx', 'b.jsx'])
+    expect(r.reasons.some((x) => /left out/.test(x))).toBe(true)
+  })
+
+  it('packages Blender add-ons and honours a forced kind', () => {
+    const bl = 'bl_info = {"name": "X"}\nimport bpy'
+    const r = infer('x', { 'one.py': bl, 'two.py': bl }, { packageAll: true })
+    expect(r.kindKey).toBe('blender-addon')
+    expect(r.manifest.files).toHaveLength(2)
+    const forced = infer('x', { 'one.py': 'print(1)', 'two.py': 'print(2)' }, { packageAll: true, forceKindKey: 'blender-addon' })
+    expect(forced.manifest.files).toHaveLength(2)
+  })
+
+  it('does nothing for folder kinds', () => {
+    const r = infer('x', { 'a.py': 'import c4d', 'b.py': 'import c4d' }, { packageAll: true })
+    expect(r.kindKey).toBe('c4d-script')
+    expect(r.manifest.files).toBeUndefined()
+  })
+})
+
 describe('starter round-trip', () => {
   const spec = { id: 'round-trip', name: 'Round Trip', description: 'x', author: 'T' }
   for (const kind of TOOL_KINDS) {

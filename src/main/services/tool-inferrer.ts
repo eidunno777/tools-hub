@@ -24,6 +24,11 @@ export interface InferInput {
   existingIds?: Set<string>
   /** Skip detection and build from this kind (used after the user picks a host). */
   forceKindKey?: string
+  /**
+   * Keep several scripts together as one tool: for single-file kinds, ship every file of the
+   * main file's extension through `files` instead of only the first one. Needs 2 or more files.
+   */
+  packageAll?: boolean
 }
 
 interface Hit {
@@ -94,6 +99,7 @@ function detect(input: InferInput): Hit[] {
     [['.uplugin'], 'unreal-plugin', 'Unreal .uplugin descriptor'],
     [['.unitypackage'], 'unity-package', 'Unity .unitypackage'],
     [['.tox'], 'touchdesigner-palette', 'TouchDesigner .tox component'],
+    [['.gizmo'], 'nuke-gizmo', 'Nuke .gizmo node group'],
     [['.atn'], 'photoshop-actions', 'Photoshop .atn actions'],
     [['.abr'], 'photoshop-brushes', 'Photoshop .abr brushes'],
     [['.pat'], 'photoshop-patterns', 'Photoshop .pat patterns'],
@@ -128,6 +134,8 @@ function detect(input: InferInput): Hit[] {
       push({ kindKey: 'blender-addon', confidence: 'medium', reason: `${f} imports bpy`, mainFile: f })
     } else if (/^\s*(import|from)\s+unreal\b/m.test(text)) {
       push({ kindKey: 'unreal-python', confidence: 'high', reason: `${f} imports unreal`, mainFile: f })
+    } else if (/^\s*(import|from)\s+nuke\b/m.test(text)) {
+      push({ kindKey: 'nuke-python', confidence: 'high', reason: `${f} imports nuke`, mainFile: f })
     }
   }
 
@@ -269,17 +277,48 @@ function buildFromKind(kind: ToolKind, input: InferInput, mainFile: string | und
   return m
 }
 
+/**
+ * Turn a single-file manifest into a package: every file of the main file's extension goes into `files`
+ * (destination = path inside the tool), and the single `fileName` goes away. Files that another kind
+ * claimed (e.g. a Photoshop script among After Effects ones) stay out. Returns the paths left out.
+ */
+function applyPackage(
+  m: Record<string, unknown>,
+  kind: ToolKind,
+  input: InferInput,
+  hits: Hit[]
+): string[] {
+  if (!input.packageAll || !kind.fileName) return []
+  const wantedExt = extname(kind.fileName).toLowerCase()
+  const claimed = new Map<string, string>()
+  for (const h of hits) if (h.mainFile && !claimed.has(h.mainFile)) claimed.set(h.mainFile, h.kindKey)
+  const candidates = byExt(input.files, wantedExt)
+  const included = candidates.filter((f) => !claimed.has(f) || claimed.get(f) === kind.key)
+  if (included.length < 2) return []
+  m.files = included.map((f) => ({ source: f, destination: f }))
+  delete m.fileName
+  m.installDetection = { ...(m.installDetection as ToolManifest['installDetection']), relativePath: included[0] }
+  return candidates.filter((f) => !included.includes(f))
+}
+
 export function inferTool(input: InferInput): InferredManifest {
   if (input.forceKindKey) {
     const kind = getKind(input.forceKindKey)
     if (kind) {
-      const hits = detect(input).filter((h) => h.kindKey === kind.key)
+      const allHits = detect(input)
+      const hits = allHits.filter((h) => h.kindKey === kind.key)
       const mainFile = hits[0]?.mainFile ?? pickMain(kind, input.files)
+      const manifest = buildFromKind(kind, input, mainFile)
+      const leftOut = applyPackage(manifest as Record<string, unknown>, kind, input, allHits)
       return {
-        manifest: buildFromKind(kind, input, mainFile),
+        manifest,
         kindKey: kind.key,
         confidence: hits.length ? 'high' : 'medium',
-        reasons: [`Using your choice: ${kind.hostLabel} - ${kind.label}`, ...hits.map((h) => h.reason)],
+        reasons: [
+          `Using your choice: ${kind.hostLabel} - ${kind.label}`,
+          ...hits.map((h) => h.reason),
+          ...(leftOut.length ? [`${leftOut.length} file(s) for other apps were left out of the package.`] : []),
+        ],
         needsHostChoice: false,
       }
     }
@@ -307,8 +346,12 @@ export function inferTool(input: InferInput): InferredManifest {
     reasons.push(`Multiple tool types found (${[best.kindKey, ...otherKinds].join(', ')}); check this is the right one.`)
   }
 
+  const manifest = buildFromKind(kind, input, best.mainFile)
+  const leftOut = applyPackage(manifest as Record<string, unknown>, kind, input, hits)
+  if (leftOut.length) reasons.push(`${leftOut.length} file(s) for other apps were left out of the package.`)
+
   return {
-    manifest: buildFromKind(kind, input, best.mainFile),
+    manifest,
     kindKey: kind.key,
     confidence,
     reasons,

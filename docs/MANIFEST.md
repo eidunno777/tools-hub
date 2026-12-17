@@ -38,7 +38,7 @@ The hub validates each manifest on scan and surfaces warnings in the Settings pa
 | `id` | `string` | Unique kebab-case identifier. **Stable** — changing it loses install history. |
 | `name` | `string` | Display name shown in the hub. |
 | `description` | `string` | Short description (1–2 sentences). |
-| `category` | `string` | Host app or group. Standard values: `ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`. |
+| `category` | `string` | Host app or group. Standard values: `ae`, `c4d`, `houdini`, `figma`, `os`, `photoshop`, `illustrator`, `blender`, `unreal`, `unity`, `cavalry`, `premiere`, `zbrush`, `touchdesigner`, `nuke`. |
 | `toolType` | `string` | Install strategy. See [Tool Types](#tool-types) below. |
 | `version` | `string` | SemVer string, e.g. `1.2.3`. |
 | `author` | `string` | Author name or org. |
@@ -79,7 +79,7 @@ The hub validates each manifest on scan and surfaces warnings in the Settings pa
 | `houdini_package` | Houdini | folder + package JSON → Houdini packages directory |
 | `os_tool` | OS | runs `platformInstaller` (bat/ps1/exe/sh) |
 | `bundle` | any | copies a directory tree; optionally runs post-install scripts |
-| `host_tool` | Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner | copies files to the adapter's `target` folder. Requires `host` + `target` (see [HOSTS.md](HOSTS.md)) |
+| `host_tool` | Photoshop, Illustrator, Blender, Unreal, Unity, Cavalry, Premiere, ZBrush, TouchDesigner, Nuke | copies files to the adapter's `target` folder. Requires `host` + `target` (see [HOSTS.md](HOSTS.md)) |
 
 `host_tool` copy rules: `files` → each `{source, destination}` into the target folder; else `fileName` → that one file; else the whole tool folder as `<folderName or id>/`. `installDetection.relativePath` is relative to the target folder. Set `requiresAppVersion: true` when the target lives inside a host version.
 
@@ -131,6 +131,10 @@ The hub validates each manifest on scan and surfaces warnings in the Settings pa
 | `preUninstall` | `{ windows?, mac? }` | Script to run before uninstall. |
 
 ---
+
+## Generated manifests
+
+When you bring in existing tools (drop them on the window, **Add existing tools…**, **Needs setup**, or the `import_tools` agent tool), Tools Hub writes the manifest for you from what it finds in the files. A folder of several scripts becomes one tool whose `files` list names every script, or one manifest per script if you split it. The `id` comes from the name and is made unique. A manifest is never written at the root of a shared folder source. Review or edit the result like any other manifest.
 
 ## Platform path strings
 

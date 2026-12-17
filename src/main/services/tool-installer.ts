@@ -5,12 +5,13 @@ import { extractZipSafe } from './safe-unzip'
 import { HubConfig } from '../../shared/hub.config'
 import { getLedgerEntry, normalizeLedgerPath, upsertLedgerEntry } from './install-ledger'
 import { toolHostTarget, resolveHostToolDir, hostTargetNeedsVersion, hostVersionLabel, runHostPostInstall } from '../hosts/registry'
-import { collectInstalledFiles, currentSourceHash, emptiedDirs, plannedDests, shippedFiles, staleFiles } from './install-files'
+import { collectInstalledFiles, currentSourceHash, emptiedDirs, listFilesUnder, plannedDests, shippedFiles, staleFiles } from './install-files'
 import { removeEmptyDirs, removePath } from './file-removal'
 import { installHostFiles } from './install-strategies/host-files'
 import { C4D_PREFS_MISSING } from '../hosts/c4d-paths'
 import type { ToolManifest, InstallResult, InstallProgress, Catalog } from '../../shared/types'
 import { downloadFromGoogleDrive } from './downloader'
+import { verifySha256 } from './update-utils'
 import { resolveInstallPath, expandPath } from './path-resolver'
 import { installJsxScript } from './install-strategies/jsx-script'
 import { installCepExtension } from './install-strategies/cep-extension'
@@ -20,11 +21,40 @@ import { installFigmaPlugin, revealFigmaManifest, FIGMA_IMPORT_HINT } from './in
 import { installHoudiniPackage } from './install-strategies/houdini-package'
 import { installOsTool } from './install-strategies/os-tool'
 import { installBundle } from './install-strategies/bundle'
-import { applyLinks, clearLinks, linkMappings, type LinkMapping } from './dev-link'
+import { applyLinks, clearLinks, linkMappings, moveUnmanagedAside, type LinkMapping } from './dev-link'
 
 function doneMessage(link?: { linked: boolean; note?: string }): string {
   if (link?.linked) return 'Installed (live link to your workspace)'
   return link?.note ?? 'Installed!'
+}
+
+/**
+ * Before a live link replaces what is in the host folder, move anything the hub did not write there
+ * (an artist's own copy, or a hub copy with files added to it) to `replaced-copies` in the app data
+ * folder. Returns a sentence saying where it went, or undefined when nothing was displaced.
+ */
+function protectHostCopies(tool: ToolManifest, hostId: string, installDir: string, maps: LinkMapping[]): string | undefined {
+  if (maps.length === 0) return undefined
+  const entry = getLedgerEntry(tool.id, hostId, installDir || undefined)
+  const source = tool._toolDir
+  // Entries from older versions also recorded files the artist added, so compare against what the source ships.
+  const shipped = entry && !entry.exact && source ? shippedFiles(tool, installDir, source) : null
+  const owned = new Set((entry?.exact ? (entry.files ?? []) : (shipped ?? [])).map(normalizeLedgerPath))
+  const moved = moveUnmanagedAside(maps, {
+    keepDir: join(app.getPath('userData'), 'replaced-copies'),
+    isReplaceable: (dest) => {
+      if (!entry) return false
+      const files = listFilesUnder(dest)
+      return files.length > 0 && files.every((f) => owned.has(normalizeLedgerPath(f)))
+    },
+  })
+  if (moved.length === 0) return undefined
+  return `Your existing ${moved.map((m) => basename(m.from)).join(', ')} was moved to ${moved[0].to.replace(/[\\/][^\\/]*$/, '')} before linking. Copy it back if you still need it.`
+}
+
+function joinNotes(...notes: Array<string | undefined>): string | undefined {
+  const out = notes.filter(Boolean).join(' ')
+  return out || undefined
 }
 
 interface RecordArgs {
@@ -42,21 +72,13 @@ interface RecordArgs {
 
 /**
  * Write the ledger entry for an install (keyed by tool + host + folder), recording the absolute
- * files written and the source content hash, then delete files an earlier install of the same
- * entry wrote that this version no longer ships.
+ * files the hub wrote (what the source ships, never whatever else sits in the folder) and the source
+ * content hash, then delete files an earlier install of the same entry wrote that this version no longer ships.
  */
 async function recordInstall(a: RecordArgs): Promise<void> {
-  let files = collectInstalledFiles(a.dests)
-  // Copying over an existing folder leaves files of the old version in place, so they look
-  // like part of this install on disk. Only count what the source ships; the rest is stale.
+  const shipped = !a.linked && a.source ? shippedFiles(a.tool, a.installDir, a.source) : null
+  const files = shipped ? [...new Set(shipped)].filter((f) => existsSync(f)).sort() : collectInstalledFiles(a.dests)
   const prior = getLedgerEntry(a.tool.id, a.hostId, a.installDir || undefined)
-  const shipped = !a.linked && a.source && prior?.files ? shippedFiles(a.tool, a.installDir, a.source) : null
-  if (shipped && prior?.files) {
-    const norm = (f: string): string => normalizeLedgerPath(f)
-    const keep = new Set(shipped.map(norm))
-    const wasOurs = new Set(prior.files.map(norm))
-    files = files.filter((f) => keep.has(norm(f)) || !wasOurs.has(norm(f)))
-  }
   const previous = upsertLedgerEntry({
     toolId: a.tool.id,
     version: a.tool.version,
@@ -64,11 +86,13 @@ async function recordInstall(a: RecordArgs): Promise<void> {
     hostVersion: hostVersionLabel(a.appPath),
     installPath: a.installDir || undefined,
     files,
+    exact: true,
     contentHash: a.linked ? undefined : (currentSourceHash(a.tool, 0) ?? undefined),
     linked: a.linked || undefined,
   })
 
-  const stale = staleFiles(previous, files)
+  // An older entry may list files the artist added, so its leftovers are not ours to delete.
+  const stale = prior?.exact || prior?.linked ? staleFiles(previous, files) : []
   for (const f of stale) {
     try {
       await removePath(f)
@@ -78,7 +102,6 @@ async function recordInstall(a: RecordArgs): Promise<void> {
   }
   if (previous?.installPath && stale.length > 0) removeEmptyDirs(emptiedDirs(previous.installPath, stale))
 }
-
 function sendProgress(window: BrowserWindow, progress: InstallProgress): void {
   window.webContents.send('install-progress', progress)
 }
@@ -145,8 +168,9 @@ export async function installTool(
       const source = resolvedSource ?? (catalog ? resolveLocalSource(tool, catalog) : null) ?? tool._toolDir ?? null
       const res = await installFigmaPlugin(tool, source, devLink)
       if (!res) {
-        sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Opened in browser' })
-        return { success: true }
+        // Opening a page is not an installation: say so, and record nothing.
+        sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: 'Opened in browser (nothing installed)' })
+        return { success: true, note: 'Opened the plugin page in your browser. Nothing was installed by Tools Hub.' }
       }
       upsertLedgerEntry({
         toolId: tool.id,
@@ -174,6 +198,11 @@ export async function installTool(
         message: 'Copying from shared drive...'
       })
       installSource = localSource
+    } else if (tool._sourceType === 'github') {
+      // The GitHub source already tried the download and verified it; a second, unverified try of the same URL is not an option.
+      const err = `Could not download "${tool.name}" from ${tool._sourceLabel ?? 'its GitHub source'}. Nothing was installed.`
+      sendProgress(window, { toolId: tool.id, progress: 0, stage: 'error', message: err })
+      return { success: false, error: err }
     } else if (tool.downloadUrl) {
       sendProgress(window, {
         toolId: tool.id,
@@ -198,6 +227,9 @@ export async function installTool(
           })
         }
       )
+
+      // A declared checksum is a promise: a different file is never installed.
+      if (tool.sha256) await verifySha256(downloadedPath, tool.sha256)
 
       sendProgress(window, {
         toolId: tool.id,
@@ -280,6 +312,7 @@ export async function installTool(
       }
       const hostMaps = devLink ? linkMappings(tool, tool._toolDir!, dir) : []
       clearLinks(hostMaps)
+      const keptNote = protectHostCopies(tool, tool.host, dir, hostMaps)
       sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
       await installHostFiles(tool, installSource, dir)
       const hostLink = devLink ? applyLinks(hostMaps) : undefined
@@ -294,12 +327,14 @@ export async function installTool(
         source: installSource,
         linked: !!hostLink?.linked,
       })
-      return { success: true, linked: hostLink?.linked, note: hostLink?.note }
+      return { success: true, linked: hostLink?.linked, note: joinNotes(hostLink?.note, keptNote) }
     }
 
     const installDir = resolveInstallPath(tool.toolType, appPath, tool.isScriptUIPanel)
     const maps: LinkMapping[] = devLink ? linkMappings(tool, tool._toolDir!, installDir) : []
     clearLinks(maps)
+    const ht = toolHostTarget(tool)
+    const keptNote = protectHostCopies(tool, ht?.hostId ?? 'os', installDir, maps)
 
     sendProgress(window, {
       toolId: tool.id,
@@ -345,7 +380,6 @@ export async function installTool(
     const link = devLink ? applyLinks(maps) : undefined
 
     // Same post-install hook the host_tool path runs (CEP debug mode, ...).
-    const ht = toolHostTarget(tool)
     if (ht && installDir) await runHostPostInstall(ht.hostId, ht.target, appPath)
 
     sendProgress(window, {
@@ -367,7 +401,7 @@ export async function installTool(
       linked: !!link?.linked,
     })
 
-    return { success: true, linked: link?.linked, note: link?.note }
+    return { success: true, linked: link?.linked, note: joinNotes(link?.note, keptNote) }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     sendProgress(window, {

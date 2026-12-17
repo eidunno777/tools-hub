@@ -8,7 +8,7 @@ import { getLedgerEntries, normalizeLedgerPath, removeLedgerEntry, type LedgerEn
 import { isManagedFigmaDir } from './install-strategies/figma-plugin'
 import { HubConfig } from '../../shared/hub.config'
 import { hostTargetNeedsVersion, hostToolDirs, runHostPreUninstall, toolHostTarget } from '../hosts/registry'
-import { emptiedDirs, isInsideDir, plannedDests, underLink } from './install-files'
+import { emptiedDirs, isInsideDir, plannedDests, shippedFiles, underLink } from './install-files'
 import { deleteWithElevation, removeEmptyDirs, removePath } from './file-removal'
 
 const exists = (p: string): boolean => {
@@ -21,11 +21,17 @@ const exists = (p: string): boolean => {
 }
 
 /** Delete exactly the files a ledger entry recorded (never anything outside its install folder or behind a link). */
-async function removeRecorded(entry: LedgerEntry): Promise<boolean> {
+async function removeRecorded(entry: LedgerEntry, tool: ToolManifest): Promise<boolean> {
   if (!entry.installPath || !entry.files?.length) return false
+  // Entries from older versions also recorded files found on disk, which can be the artist's own.
+  // When the source is at hand, only remove what it ships.
+  const source = !entry.exact && !entry.linked ? tool._toolDir : undefined
+  const shipped = source ? shippedFiles(tool, entry.installPath, source) : null
+  const shippedKeys = shipped ? new Set(shipped.map(normalizeLedgerPath)) : null
   let removed = false
   const gone: string[] = []
   for (const f of entry.files) {
+    if (shippedKeys && !shippedKeys.has(normalizeLedgerPath(f))) continue
     if (!isInsideDir(entry.installPath, f) || underLink(entry.installPath, f) || !exists(f)) continue
     await removePath(f)
     gone.push(f)
@@ -54,7 +60,7 @@ async function uninstallHosted(tool: ToolManifest, hostId: string, target: strin
   let removed = false
   const covered = new Set<string>()
   for (const e of entries) {
-    if (await removeRecorded(e)) removed = true
+    if (await removeRecorded(e, tool)) removed = true
     if (e.files?.length) covered.add(normalizeLedgerPath(e.installPath))
   }
 

@@ -15,9 +15,19 @@ import type {
   UnmanagedItem,
   GenerateRequest,
   GenerateAllResponse,
+  GenerateAllModes,
+  ImportBatchRequest,
+  ImportBatchResponse,
+  InPlaceCheck,
+  ImportMode,
+  PlanGenerateAllResponse,
+  SuggestedToolFolder,
   RepairResponse,
   UpdateToolRequest,
   UpdateToolResponse,
+  BeginEditResponse,
+  EditChangesResponse,
+  UndoEditResponse,
   EditContextResponse,
   McpClientId,
   McpClientStatus,
@@ -80,16 +90,23 @@ export interface ElectronAPI {
   getEditContext: (toolId: string) => Promise<EditContextResponse>
   makeEditableCopy: (toolId: string) => Promise<EditContextResponse>
   updateToolFiles: (req: UpdateToolRequest) => Promise<UpdateToolResponse>
+  beginEdit: (toolId: string) => Promise<BeginEditResponse>
+  getEditChanges: (toolId: string, snapshotId: string) => Promise<EditChangesResponse>
+  undoEdit: (toolId: string, snapshotId?: string) => Promise<UndoEditResponse>
   onEditTool: (callback: (toolId: string) => void) => () => void
 
   // ─── Bring your own tools ────────────────────────────────────────────────
   getPathForFile: (file: File) => string
-  analyzeImport: (paths: string[], forceKindKey?: string) => Promise<AnalyzeImportResponse>
+  analyzeImport: (paths: string[], forceKindKey?: string, mode?: ImportMode) => Promise<AnalyzeImportResponse>
+  importBatch: (req: ImportBatchRequest) => Promise<ImportBatchResponse>
+  planGenerateAll: (modes?: GenerateAllModes) => Promise<PlanGenerateAllResponse>
+  checkInPlace: (paths: string[]) => Promise<InPlaceCheck[]>
+  getSuggestedToolFolders: () => Promise<SuggestedToolFolder[]>
   pickImportPaths: (mode: 'files' | 'folder') => Promise<string[]>
   importTool: (req: ImportRequest) => Promise<ImportResponse>
   getUnmanaged: () => Promise<UnmanagedItem[]>
   generateManifest: (req: GenerateRequest) => Promise<ImportResponse>
-  generateAllManifests: () => Promise<GenerateAllResponse>
+  generateAllManifests: (modes?: GenerateAllModes) => Promise<GenerateAllResponse>
   ignoreUnmanaged: (path: string) => Promise<ApiResult<{ pattern: string }>>
   repairManifest: (manifestPath: string) => Promise<RepairResponse>
   getMcpStatus: () => Promise<McpClientStatus[]>

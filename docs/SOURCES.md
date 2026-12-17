@@ -1,102 +1,74 @@
 # Tool Sources
 
-A **source** is where the hub discovers and downloads tools. Sources are
-configured in **Settings → Sources** and persisted in
-`userData/settings.json`.
+A **source** is where Tools Hub finds tools. Add one under **Settings → Tool Sources**.
 
-## Source types
+## Two kinds
 
-### Folder source (`type: "folder"`)
+| | What it is | Good for |
+|---|---|---|
+| **Folder** | A folder on your computer, Google Drive, Dropbox, OneDrive or a network drive | Your own library and small teams |
+| **GitHub** | A public or private GitHub repo | Teams already on GitHub, open sharing |
 
-Points at a local directory that may be a cloud-synced folder (Google Drive,
-Dropbox, OneDrive) or a mounted network share.
+### Folder
 
-The hub scans up to two levels deep for `tool.manifest.json` files. Each
-tool's sub-directory is its own self-contained tool package.
-
-**Recommended layout:**
+Tools Hub looks up to two levels deep for `tool.manifest.json` files. Each tool lives in its own folder.
 
 ```
 My Tools/
-  hub.json               ← optional source metadata
-  Cool AE Script/
+  hub.json               <- optional: names the source
+  Scan Missing/
     tool.manifest.json
-    CoolAEScript.jsx
-  Houdini Package/
+    ScanMissing.jsx
+  Smart Scatter/
     tool.manifest.json
     houdini/
-      ...
 ```
 
-**`hub.json`** (optional) describes the source itself:
+#### Folders without manifests
+
+A folder source can hold plain scripts and plugins with no `tool.manifest.json`. They are not tools yet: they appear under **Needs setup** in Settings, where Tools Hub can write the manifest in place (loose files move into their own folder first) or split a folder of scripts into one tool each. **Generate all** previews every change and asks before writing. Use **Ignore** to add an item to the source's `.hubignore`.
+
+A manifest is never written at the source folder itself: the source root is the whole library, not one tool.
+
+`hub.json` is optional:
 
 ```json
 {
   "name": "My Team Tools",
   "categories": [
-    { "id": "ae",  "name": "After Effects", "icon": "🎬", "color": "#9b59b6" },
-    { "id": "c4d", "name": "Cinema 4D",     "icon": "🎲", "color": "#3498db" }
+    { "id": "ae", "name": "After Effects", "icon": "🎬", "color": "#9b59b6" }
   ]
 }
 ```
 
-### GitHub Releases source (`type: "github"`)
+### GitHub
 
-Reads tool manifests from a public (or token-authenticated) GitHub repository
-and downloads release assets on demand.
+The repo needs a `catalog.json` with a `tools` array, or individual `tool.manifest.json` files. Release assets are downloaded when you install and refreshed when a new version appears. For private repos or rate limits, add a GitHub token in Settings.
 
-The repository must contain either:
-- A `catalog.json` at the repo root with a `tools` array of manifests, **or**
-- Individual `tool.manifest.json` files discovered via the GitHub tree API.
+## Trust
 
-Release assets are cached in `userData/cache/` and refreshed when a new
-version is found.
+The shield on each source controls how installers run.
 
-**Optional GitHub token:** stored in `userData/settings.json` under
-`githubToken`. Needed for private repos or to avoid rate-limiting.
+| Shield | Meaning |
+|---|---|
+| Green (trusted) | Tools install without extra prompts. |
+| Amber (untrusted) | Tools that run installer scripts (`os_tool`, `bundle`) ask first. |
 
----
-
-## Trust levels
-
-Every source has a trust level, toggled by the shield icon in Settings:
-
-| Level | Icon | Behaviour |
-|---|---|---|
-| `trusted` | 🟢 shield | Tools install without extra prompts. |
-| `untrusted` | 🟡 shield | Tools that run installer scripts (`os_tool`, `bundle`) show a confirmation dialog before running. |
-
-**Default trust:**
-- Sources you add manually via **Add Folder** → `trusted`
-- Sources you add via **Add GitHub Repo** → `untrusted`
-
-Flip the trust level on any source at any time. Changes take effect on the
-next scan.
-
----
+Folders you add under **Settings → Tool Sources** are trusted. GitHub repos start untrusted. Folders Tools Hub registers for you when you import with **Keep where they are** also start untrusted, because you never reviewed their installers. You can change any of them at any time.
 
 ## Team sharing
 
-To share a source with a team:
+1. Make a folder on a shared drive and publish tools into it (**Publish** does this for you).
+2. Each teammate adds the folder under **Settings → Tool Sources**.
+3. When you publish a new version, their cards show **Update**. Nothing installs until they click.
 
-1. Create a folder on a shared drive (Google Drive, Dropbox, etc.) with the
-   layout shown above, including a `hub.json`.
-2. Each team member adds the folder as a source in their hub.
-3. As you add or update tools in the folder, team members get update badges
-   automatically on their next scan.
-
-Or use a GitHub repository:
-
-1. Publish `tool.manifest.json` files in a GitHub repo (public or private).
-2. Attach release assets matching the `downloadUrl` or `localSourcePath`
-   fields.
-3. Team members add the repo as a `github` source.
+With GitHub: put the tool manifests in a repo, attach release files, and teammates add the repo as a GitHub source.
 
 ---
 
-## Adding a custom source type
+## For developers: custom source types
 
-Implement `ToolSourceService` from `src/main/sources/types.ts`:
+Implement `ToolSourceService` from `src/main/sources/types.ts` and register it in `buildSource` in `src/main/sources/source-registry.ts`.
 
 ```ts
 interface ToolSourceService {
@@ -110,4 +82,4 @@ interface ToolSourceService {
 }
 ```
 
-Register it in `src/main/sources/source-registry.ts` (`buildSource` function).
+Settings are stored in `userData/settings.json`. Downloaded assets are cached in `userData/cache/`.

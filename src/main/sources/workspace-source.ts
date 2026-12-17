@@ -41,7 +41,7 @@ export class WorkspaceSource extends FolderSource {
         return rec
       }
     } catch {
-      /* unreadable shared folder: stay a draft */
+      /* unreadable team library: stay a draft */
     }
     return undefined
   }
