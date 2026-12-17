@@ -90,19 +90,18 @@ describe('user-level default folders', () => {
     expect(resolveHostToolDir('blender', 'addons')).toBeNull()
   })
 
-  it('photoshop scripts: user Presets on Windows; app folder stays reachable as app-scripts', () => {
-    const app = fake('Adobe Photoshop 2025')
-    const appScripts = resolveHostToolDir('photoshop', 'app-scripts', app)!
-    expect(appScripts.startsWith(app)).toBe(true)
-    const scripts = resolveHostToolDir('photoshop', 'scripts', app)!
-    if (process.platform === 'win32') {
-      expect(scripts.startsWith(app)).toBe(false)
-      expect(scripts).toMatch(/Adobe Photoshop 2025[\\/]Presets[\\/]Scripts$/)
+  it('photoshop scripts install into the app Presets/Scripts folder on every platform (the only one File > Scripts reads)', () => {
+    for (const v of ['2026', '2027']) {
+      const app = fake(`Adobe Photoshop ${v}`)
+      const scripts = resolveHostToolDir('photoshop', 'scripts', app)!
+      expect(scripts).toBe(resolveHostToolDir('photoshop', 'app-scripts', app))
+      expect(scripts.startsWith(app)).toBe(true)
+      expect(scripts).toMatch(/Presets[\\/]Scripts$/)
+      expect(hostToolDirs('photoshop', 'scripts', app)).toEqual([scripts])
     }
-    expect(hostToolDirs('photoshop', 'scripts', app)).toContain(appScripts)
-    expect(resolveHostToolDir('photoshop', 'user-scripts', app)).toMatch(/Presets[\\/]Scripts$/)
+    // A per-user scripts target would install somewhere Photoshop never looks.
+    expect(resolveHostToolDir('photoshop', 'user-scripts', fake('Adobe Photoshop 2027'))).toBeNull()
   })
-
   it('illustrator scripts stay in the app Presets folder (no per-user scripts folder exists)', () => {
     const app = fake('Adobe Illustrator 2025')
     expect(resolveHostToolDir('illustrator', 'scripts', app)!.startsWith(app)).toBe(true)

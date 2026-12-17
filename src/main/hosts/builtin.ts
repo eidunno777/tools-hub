@@ -21,6 +21,8 @@ export interface BuiltinImpl {
   resolve?(target: string, install: HostInstall): string | null | undefined
   /** Extra folders an earlier install of `target` may live in. */
   legacy?(target: string, install: HostInstall): string[]
+  /** Folders the host never loads from that an earlier hub version installed `target` into. */
+  stray?(target: string, install: HostInstall): string[]
   postInstall?: HostAdapter['postInstall']
   preUninstall?: HostAdapter['preUninstall']
 }
@@ -53,6 +55,7 @@ export function defineBuiltinHost(def: HostDef, impl: BuiltinImpl): HostAdapter 
       }
       return dirs
     },
+    strayTargetDirs: impl.stray,
     postInstall: impl.postInstall,
     preUninstall: impl.preUninstall,
   }

@@ -128,4 +128,12 @@ function runBatch(batch: Job[]): Promise<void> {
   })
 }
 
+/** Error for a failed elevated write: says what was not installed and, when UAC was declined, what to do. */
+export function elevationError(dest: string, e: Error): Error {
+  if (e.message === DECLINED_MSG) {
+    return new Error(`Nothing was installed: ${dest} needs administrator permission and the Windows prompt was declined. Install again and approve it.`)
+  }
+  return new Error(`Could not write to ${dest} as administrator: ${e.message}`)
+}
+
 export const psQuote = (s: string): string => `'${s.replace(/'/g, "''")}'`

@@ -16,7 +16,7 @@ A **host adapter** (`src/main/hosts/<id>.ts`) detects an app's installed version
 
 | `host` | Detected from | Targets → folder |
 |---|---|---|
-| `photoshop` | `Adobe\Adobe Photoshop *` | `scripts`◆ `actions`◆ `patterns`◆ `brushes`◆ `plugins`◆ → `Presets\…` / `Plug-ins`; `user-scripts` → `Documents\Adobe\Photoshop\<ver> Settings\Scripts` |
+| `photoshop` | `Adobe\Adobe Photoshop *` | `scripts`◆ → `<install>\Presets\Scripts` (the only folder File > Scripts reads; needs admin, so Windows shows a UAC prompt); `actions`◆ `patterns`◆ `brushes`◆ → user `Presets\…` (`app-*` targets use the install folder); `plugins`◆ → `Plug-ins` |
 | `illustrator` | `Adobe\Adobe Illustrator *` | `scripts`◆ `plugins`◆ |
 | `blender` | `Blender Foundation\Blender *` | `addons`◆ `scripts`◆ `user-addons` |
 | `unreal` | `Epic Games\UE_*` | `plugins`◆ → `Engine/Plugins/Marketplace`; `python`◆ → `Engine/Content/Python` |

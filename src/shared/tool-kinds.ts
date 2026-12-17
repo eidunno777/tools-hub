@@ -604,7 +604,7 @@ const BASE_KINDS: ToolKind[] = [
     fileName: '{id}.jsx',
     detection: { method: 'file_exists', relativePath: '{id}.jsx' },
     starter: [{ path: '{id}.jsx', content: PS_JSX }],
-    howToTest: 'Install it, restart Photoshop, then run it from File > Scripts.',
+    howToTest: 'Install it (approve the Windows admin prompt: Photoshop only reads scripts from its own folder), restart Photoshop, then run it from File > Scripts.',
   },
   {
     ...hostTool('photoshop', 'Photoshop', true),

@@ -58,6 +58,13 @@ export interface HostAdapter {
   legacyTargetDirs?(target: string, install: HostInstall): string[]
 
   /**
+   * Folders an earlier Tools Hub version installed `target` into although the host never loads
+   * from them. A copy there is not an install: it never counts as installed, and installing or
+   * uninstalling the tool removes the hub's own copies and links from it.
+   */
+  strayTargetDirs?(target: string, install: HostInstall): string[]
+
+  /**
    * Optional callback run AFTER the files have been copied/installed.
    * Use for side effects like enabling CEP debug mode or registering
    * a LaunchAgent.

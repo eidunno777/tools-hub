@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, statSync } from 'fs'
 import { basename, dirname, join } from 'path'
-import { runElevatedPowerShell, psQuote } from '../win-elevate'
+import { elevationError, runElevatedPowerShell, psQuote } from '../win-elevate'
 import type { ToolManifest } from '../../../shared/types'
 
 interface CopyOp {
@@ -20,7 +20,7 @@ function copyElevated(op: CopyOp): Promise<void> {
     ? `Copy-Item -Path (Join-Path ${psQuote(op.src)} '*') -Destination ${psQuote(op.dest)} -Recurse -Force`
     : `Copy-Item -LiteralPath ${psQuote(op.src)} -Destination ${psQuote(op.dest)} -Force`
   return runElevatedPowerShell(`$ErrorActionPreference='Stop'; ${make}; ${copy}`).catch((e: Error) => {
-    throw new Error(`Admin copy to ${op.dest} failed: ${e.message}`)
+    throw elevationError(op.dest, e)
   })
 }
 

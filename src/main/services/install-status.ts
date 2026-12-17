@@ -1,6 +1,8 @@
 import type { Catalog, DetectedApps, InstallStatus, ToolManifest } from '../../shared/types'
 import { checkInstallStatus, checkPerVersionStatus } from './install-detector'
-import { getLedgerEntries } from './install-ledger'
+import { getLedgerEntries, normalizeLedgerPath } from './install-ledger'
+import { appVersionsFor } from '../../shared/app-versions'
+import { findStrayInstalls, type StrayInstall } from './stray-installs'
 
 /**
  * Thin read-only summary of "is this tool installed, where, which version, is an update waiting" for
@@ -35,6 +37,8 @@ export interface ToolInstallStatus {
   locations: InstallLocationStatus[]
   /** Status per detected host app install path, for tools that depend on the app version. */
   perHostInstall?: Record<string, InstallStatus>
+  /** Hub copies left in a folder the host never loads from (they do not count as installed). Reinstall removes them. */
+  strayPaths?: string[]
 }
 
 function numbers(v: string): number[] {
@@ -50,10 +54,18 @@ function newest(versions: string[]): string | undefined {
   })[0]
 }
 
+function strayInstallsFor(tool: ToolManifest, apps: DetectedApps): StrayInstall[] {
+  const versions = appVersionsFor(tool, apps)
+  return (versions.length > 0 ? versions.map((v) => v.path) : [undefined]).flatMap((p) => findStrayInstalls(tool, p))
+}
 export function getToolInstallStatus(tool: ToolManifest, apps: DetectedApps, catalog?: Catalog): ToolInstallStatus {
   const state = checkInstallStatus(tool, apps, catalog)
   const installed = state === 'installed' || state === 'update_available'
-  const entries = installed ? getLedgerEntries(tool.id) : []
+  const strays = strayInstallsFor(tool, apps)
+  const strayDirs = new Set(strays.map((s) => normalizeLedgerPath(s.dir)))
+  // A stray folder is not an install location, whatever the ledger says.
+  const entries = installed ? getLedgerEntries(tool.id).filter((e) => !strayDirs.has(normalizeLedgerPath(e.installPath))) : []
+  const strayPaths = [...new Set(strays.flatMap((s) => (s.paths.length > 0 ? s.paths : [s.dir])))]
   return {
     toolId: tool.id,
     state,
@@ -62,6 +74,7 @@ export function getToolInstallStatus(tool: ToolManifest, apps: DetectedApps, cat
     manifestVersion: tool.version,
     installedVersion: newest(entries.map((e) => e.version)),
     linked: entries.some((e) => e.linked),
+    ...(strayPaths.length > 0 ? { strayPaths } : {}),
     locations: entries.map((e) => ({ hostVersion: e.hostVersion, path: e.installPath, version: e.version, linked: e.linked || undefined })),
     ...(tool.requiresAppVersion ? { perHostInstall: checkPerVersionStatus(tool, apps, catalog) } : {}),
   }

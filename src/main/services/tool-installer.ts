@@ -22,6 +22,8 @@ import { installHoudiniPackage } from './install-strategies/houdini-package'
 import { installOsTool } from './install-strategies/os-tool'
 import { installBundle } from './install-strategies/bundle'
 import { applyLinks, clearLinks, linkMappings, moveUnmanagedAside, type LinkMapping } from './dev-link'
+import { needsElevationToWrite, protectedCopyNote, verifyInstalledAt } from './install-guard'
+import { cleanupStrayInstalls, strayNote } from './stray-installs'
 
 function doneMessage(link?: { linked: boolean; note?: string }): string {
   if (link?.linked) return 'Installed (live link to your workspace)'
@@ -50,6 +52,15 @@ function protectHostCopies(tool: ToolManifest, hostId: string, installDir: strin
   })
   if (moved.length === 0) return undefined
   return `Your existing ${moved.map((m) => basename(m.from)).join(', ')} was moved to ${moved[0].to.replace(/[\\/][^\\/]*$/, '')} before linking. Copy it back if you still need it.`
+}
+
+/** Remove copies an earlier hub version left in a folder the host never loads from. Never fails the install. */
+async function tidyStray(tool: ToolManifest, appPath: string | undefined): Promise<string | undefined> {
+  try {
+    return strayNote(await cleanupStrayInstalls(tool, appPath))
+  } catch {
+    return undefined
+  }
 }
 
 function joinNotes(...notes: Array<string | undefined>): string | undefined {
@@ -310,12 +321,16 @@ export async function installTool(
             : `Unknown target "${tool.target}" for host "${tool.host}"`
         )
       }
-      const hostMaps = devLink ? linkMappings(tool, tool._toolDir!, dir) : []
+      // A folder that needs admin rights (Program Files) gets a copy: the link step runs unelevated and would fail.
+      const needsAdmin = devLink && needsElevationToWrite(dir)
+      const hostMaps = devLink && !needsAdmin ? linkMappings(tool, tool._toolDir!, dir) : []
       clearLinks(hostMaps)
       const keptNote = protectHostCopies(tool, tool.host, dir, hostMaps)
       sendProgress(window, { toolId: tool.id, progress: 60, stage: 'installing', message: 'Installing files...' })
       await installHostFiles(tool, installSource, dir)
-      const hostLink = devLink ? applyLinks(hostMaps) : undefined
+      const hostLink = needsAdmin ? { linked: false, note: protectedCopyNote(dir) } : devLink ? applyLinks(hostMaps) : undefined
+      const dests = plannedDests(tool, dir, installSource)
+      verifyInstalledAt(tool, dir, dests)
       await runHostPostInstall(tool.host, tool.target, appPath)
       sendProgress(window, { toolId: tool.id, progress: 100, stage: 'done', message: doneMessage(hostLink) })
       await recordInstall({
@@ -323,15 +338,17 @@ export async function installTool(
         hostId: tool.host,
         appPath,
         installDir: dir,
-        dests: plannedDests(tool, dir, installSource),
+        dests,
         source: installSource,
         linked: !!hostLink?.linked,
       })
-      return { success: true, linked: hostLink?.linked, note: joinNotes(hostLink?.note, keptNote) }
+      const strayMsg = await tidyStray(tool, appPath)
+      return { success: true, linked: hostLink?.linked, note: joinNotes(hostLink?.note, keptNote, strayMsg) }
     }
 
     const installDir = resolveInstallPath(tool.toolType, appPath, tool.isScriptUIPanel)
-    const maps: LinkMapping[] = devLink ? linkMappings(tool, tool._toolDir!, installDir) : []
+    const needsAdmin = devLink && !!installDir && needsElevationToWrite(installDir)
+    const maps: LinkMapping[] = devLink && !needsAdmin ? linkMappings(tool, tool._toolDir!, installDir) : []
     clearLinks(maps)
     const ht = toolHostTarget(tool)
     const keptNote = protectHostCopies(tool, ht?.hostId ?? 'os', installDir, maps)
@@ -377,7 +394,9 @@ export async function installTool(
         throw new Error(`Unknown tool type: ${tool.toolType}`)
     }
 
-    const link = devLink ? applyLinks(maps) : undefined
+    const link = needsAdmin ? { linked: false, note: protectedCopyNote(installDir) } : devLink ? applyLinks(maps) : undefined
+    const dests = plannedDests(tool, installDir, installSource)
+    if (ht && installDir) verifyInstalledAt(tool, installDir, dests)
 
     // Same post-install hook the host_tool path runs (CEP debug mode, ...).
     if (ht && installDir) await runHostPostInstall(ht.hostId, ht.target, appPath)
@@ -396,12 +415,13 @@ export async function installTool(
       hostId: ht?.hostId ?? 'os',
       appPath,
       installDir,
-      dests: plannedDests(tool, installDir, installSource),
+      dests,
       source: installSource,
       linked: !!link?.linked,
     })
 
-    return { success: true, linked: link?.linked, note: joinNotes(link?.note, keptNote) }
+    const strayMsg = ht && ht.hostId !== 'os' && ht.hostId !== 'figma' ? await tidyStray(tool, appPath) : undefined
+    return { success: true, linked: link?.linked, note: joinNotes(link?.note, keptNote, strayMsg) }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     sendProgress(window, {

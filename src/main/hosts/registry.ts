@@ -102,6 +102,20 @@ export function hostToolDirs(host: string, target: string, appPath?: string): st
   return [...new Set(dirs)]
 }
 
+/**
+ * Folders the host does not load from that an earlier hub version wrongly installed into.
+ * Never part of `hostToolDirs`, so a copy there is never "installed"; only cleanup looks here.
+ */
+export function hostStrayDirs(host: string, target: string, appPath?: string): string[] {
+  const adapter = getAdapter(host)
+  if (!adapter?.strayTargetDirs) return []
+  const install = { version: hostVersionLabel(appPath), installPath: appPath ?? '' }
+  const live = new Set(hostToolDirs(host, target, appPath).map((d) => d.toLowerCase()))
+  return [...new Set(adapter.strayTargetDirs(target, install).filter((d) => !!d && isAbsolute(d)))].filter(
+    (d) => !live.has(d.toLowerCase())
+  )
+}
+
 /** Run the adapter's post-install hook (e.g. enabling CEP debug mode). Never throws. */
 export async function runHostPostInstall(host: string, target: string, appPath?: string): Promise<void> {
   const adapter = getAdapter(host)

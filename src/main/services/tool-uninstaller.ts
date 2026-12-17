@@ -10,6 +10,7 @@ import { HubConfig } from '../../shared/hub.config'
 import { hostTargetNeedsVersion, hostToolDirs, runHostPreUninstall, toolHostTarget } from '../hosts/registry'
 import { emptiedDirs, isInsideDir, plannedDests, shippedFiles, underLink } from './install-files'
 import { deleteWithElevation, removeEmptyDirs, removePath } from './file-removal'
+import { cleanupStrayInstalls } from './stray-installs'
 
 const exists = (p: string): boolean => {
   try {
@@ -77,7 +78,11 @@ async function uninstallHosted(tool: ToolManifest, hostId: string, target: strin
     removed = true
   }
 
-  if (!removed && entries.length === 0) return { success: false, error: 'Tool files not found' }
+  // Copies an earlier hub version left where the host never loads from: ours to remove, but not an install.
+  const stray = await cleanupStrayInstalls(tool, appPath)
+  if (stray.failed.length > 0) return { success: false, error: `Could not remove ${stray.failed.join(', ')}.` }
+
+  if (!removed && entries.length === 0 && stray.removed.length === 0) return { success: false, error: 'Tool files not found' }
 
   await runHostPreUninstall(hostId, target, appPath)
   for (const e of entries) removeLedgerEntry(tool.id, { hostId: e.hostId, installPath: e.installPath })
